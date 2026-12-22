@@ -1,0 +1,97 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { plain, when, readEntry, similar, unique, isWay, isHarsh, region, top, ago, readFeeds, collect } from '../src/logic.js';
+import { STATES, NOW } from './fixture.mjs';
+
+const now = NOW.getTime();
+const it = (title, o = {}) => ({ title, text: '', paid: '', link: title, image: null, t: now, source: 'A', order: 0, ...o });
+
+test('HTML wird zu Text, ohne neue Tags entstehen zu lassen', () => {
+  assert.equal(plain('<img src="a.jpg"/> Brötchen &amp; Kaffee<br>um&nbsp;7'), 'Brötchen & Kaffee um 7');
+  assert.equal(plain('&#8222;Hallo&#x201C;'), '„Hallo“');
+  assert.equal(plain('&lt;b&gt;'), '<b>');
+  assert.equal(plain(null), '');
+});
+
+test('Zeitangaben mit und ohne Doppelpunkt', () => {
+  const t = Date.UTC(2026, 11, 22, 18, 19);
+  assert.equal(when('2026-12-22T19:19:00+0100'), t);
+  assert.equal(when('Tue, 22 Dec 2026 19:19:00 +0100'), t);
+  assert.equal(when('quatsch'), null);
+});
+
+test('Eintrag: Bezahlschild, Polizeikürzel, Vorspann und Ersatzbild', () => {
+  const a = readEntry({ title: '[MT+] Neues Bad', summary: 'Text', image: 'https://www.home-assistant.io/images/favicon-192x192-full.png', link: 'javascript:alert(1)' }, 'X');
+  assert.deepEqual([a.title, a.paid, a.image, a.link], ['Neues Bad', 'MT+', null, '']);
+  const b = readEntry({ title: 'POL-XY: POL-XY: Fahrradkontrollen an Schulen', summary: 'Musterstadt (ots) - Am Dienstag wurde ...' }, 'X');
+  assert.deepEqual([b.title, b.text], ['Fahrradkontrollen an Schulen', 'Am Dienstag wurde …']);
+  assert.equal(readEntry({ title: '' }, 'X'), null);
+});
+
+test('Doppelte Meldungen, auch bei laufender Nummer', () => {
+  assert.ok(similar('Brücken-Update Nr. 12', 'Brücken-Update Nr. 11'));
+  assert.ok(!similar('Bäckerei schließt', 'Bäckerei öffnet'));
+  assert.equal(unique([it('Brücken-Update Nr. 12'), it('Brücken-Update Nr. 11')]).length, 1);
+});
+
+test('Für unterwegs: trifft Verkehr, nicht ähnlich klingende Wörter', () => {
+  for (const t of ['Flussbrücke an Silvester zeitweise gesperrt', 'Ab Montag fahren die Stadtbahnen zur Messe', 'Linie 2 fährt wieder', 'Stau auf der A999', 'Neuer S9-Haltepunkt am Zoo', 'Hauptstraße für den Busverkehr freigegeben']) assert.ok(isWay(it(t)), t);
+  for (const t of ['Konzert im Brückenforum', 'Tipps für den Brückentag', 'Unbekannter entwendet Geldbörse in Rosenbusch', 'Buschdorf feiert', 'Business-Frühstück', 'Staubsauger im Test', 'Zugabe für das Publikum']) assert.ok(!isWay(it(t)), t);
+  assert.ok(isWay(it('Fähre fällt aus'), ['Fähre']));
+});
+
+test('Harte Meldungen', () => {
+  assert.ok(isHarsh(it('Mordkommission ermittelt')));
+  assert.ok(isHarsh(it('Prozess', { text: 'wegen Totschlags' })));
+  assert.ok(!isHarsh(it('Bäckerei öffnet')));
+});
+
+test('Region: 8 Meldungen, davon höchstens 3 für unterwegs, Aufmacher mit Bild', () => {
+  const items = [
+    ...[1, 2, 3, 4].map((n) => it(`Brücke ${'abcd'[n - 1]}straße gesperrt`, { t: now - n })),
+    ...['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon', 'Zeta', 'Eta'].map((n, i) => it(n, { t: now - i * 3600000, image: n === 'Gamma' ? 'https://b/x.jpg' : null })),
+  ];
+  const r = region(items, { now });
+  assert.equal(r.road.length, 3);
+  assert.equal(r.lead.title, 'Gamma');
+  assert.equal(r.road.length + 1 + r.list.length, 8);
+  assert.equal(new Set([...r.road, r.lead, ...r.list]).size, 8);
+});
+
+test('Unterwegs: Sperrung steht vor neuerer Meldung ohne Behinderung', () => {
+  const r = region([it('Linie 2 fährt wieder bis zur Messe'), it('Flussbrücke gesperrt', { t: now - 5 * 3600000 })], { now });
+  assert.equal(r.road[0].title, 'Flussbrücke gesperrt');
+});
+
+test('Region: Nähe schlägt etwas ältere Meldung, alte Verkehrsmeldung fällt heraus', () => {
+  const r = region([it('Fest in Weitweg', { image: 'https://b/1' }), it('Fest in Lindenau', { t: now - 10 * 3600000, image: 'https://b/2' }), it('Brücke gesperrt', { t: now - 80 * 3600000 })], { now, near: ['lindenau'] });
+  assert.equal(r.lead.title, 'Fest in Lindenau');
+  assert.equal(r.road.length, 0);
+  assert.deepEqual(region([], { now }), { road: [], lead: null, list: [] });
+});
+
+test('Top-Meldung folgt der Reihenfolge des Feeds, nicht der Uhrzeit', () => {
+  assert.equal(top([it('zweite', { order: 1 }), it('erste', { order: 0, t: now - 5 * 3600000 })], { now }).title, 'erste');
+  assert.equal(top([it('uralt', { t: now - 90 * 3600000 }), it('frisch', { order: 1 })], { now }).title, 'frisch');
+  assert.equal(top([], { now }), null);
+});
+
+test('Alter', () => {
+  const n = new Date(2026, 2, 11, 7, 5).getTime();
+  const t = (...a) => ago(new Date(2026, 2, ...a).getTime(), n);
+  assert.equal(t(11, 6, 53), 'vor 12 min');
+  assert.equal(t(11, 5, 0), 'heute 05:00');
+  assert.equal(t(10, 23, 50), 'gestern 23:50');
+  assert.equal(t(9, 15, 18), 'Montag 15:18');
+  assert.equal(t(1, 9, 0), '1.3.');
+  assert.equal(ago(null, n), '');
+});
+
+test('Feeds lesen und fehlende melden', () => {
+  assert.deepEqual(readFeeds('sensor.a', 'region'), [{ entity: 'sensor.a', name: '' }]);
+  assert.throws(() => readFeeds([{ name: 'x' }], 'region'), /region/);
+  const r = collect(STATES, readFeeds(['sensor.news_zeitung', { entity: 'sensor.fehlt', name: 'Fehlt' }], 'region'));
+  assert.deepEqual(r.down, ['Fehlt']);
+  assert.equal(r.items.length, 4);
+  assert.equal(collect(STATES, readFeeds('sensor.news_zeitung', 'region'), { quiet: false, hide: ['Hallenbad'] }).items.length, 4);
+});

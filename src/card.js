@@ -1,0 +1,287 @@
+import {
+  readFeeds,
+  collect,
+  region,
+  top,
+  ago,
+  two,
+} from './logic.js';
+
+const VERSION = '0.1.0';
+const DESIGN_W = 1280;
+const DESIGN_H = 1024;
+const CLOSE_AFTER = 90000; // Meldung schließt sich von selbst, das Panel hängt im Flur
+
+const P = {
+  news: '<path d="M4 5h13v13a2 2 0 0 0 2 2H6a2 2 0 0 1-2-2z"/><path d="M17 9h3v9a2 2 0 0 1-2 2"/><path d="M7.5 9h6M7.5 12.5h6M7.5 16h4"/>',
+  way: '<path d="M8 3 5 21M16 3l3 18M12 4v3M12 11v3M12 18v3"/>',
+  photo: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.6"/><path d="m4 17 5-4 3 2.5 4-4.5 4 4"/>',
+  close: '<path d="M6 6l12 12M18 6L6 18"/>',
+};
+const ic = (name) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${P[name]}</svg>`;
+const esc = (s) => String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+const STYLE = `
+:host{display:block;position:relative;overflow:hidden;box-sizing:border-box;font-family:Inter,Roboto,system-ui,sans-serif;background:var(--bg);
+  --bg:#F2F4F6;--card:#FFFFFF;--inner:#EEF1F4;--line:#D9DFE5;--text:#16202A;--muted:#55626E;--border:#B5C0CA;--accent:#F2B544}
+:host([data-theme="dark"]){--bg:#0F1418;--card:#182028;--inner:#1F2933;--line:#26313B;--text:#E8EEF2;--muted:#9AA8B4;--border:#33414D}
+*{box-sizing:border-box;margin:0}
+.stage{position:absolute;left:0;top:0;width:${DESIGN_W}px;height:${DESIGN_H}px;transform-origin:0 0;padding:16px;display:grid;gap:12px;
+  grid-template-columns:978px 258px;grid-template-rows:96px 272px 600px;background:var(--bg);color:var(--text);font-size:15px;line-height:1.35}
+.stage.noway{grid-template-rows:96px 884px}
+.c{background:var(--card);border-radius:12px;padding:18px 20px;display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
+svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent;border:0;background:none;padding:0;text-align:left;min-width:0;min-height:0}
+button:focus-visible{outline:3px solid var(--text);outline-offset:2px}
+.num{font-variant-numeric:tabular-nums}
+
+.head{grid-column:1/3;flex-direction:row;align-items:center;gap:18px;padding:14px 22px}
+.head .ico{width:52px;height:52px;border-radius:12px;background:var(--inner);display:grid;place-items:center;flex:none}
+.head .ico svg{width:30px;height:30px}
+.head .t{flex:1;min-width:0;line-height:1.3}
+.head .t b{font-size:26px;font-weight:700;display:block}
+.head .t span{font-size:15px;font-weight:600;display:block;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.head .clock{text-align:right;flex:none;line-height:1.3}
+.head .clock b{font-size:34px;font-weight:700;display:block;line-height:1}
+.head .clock span{font-size:13px;color:var(--muted)}
+
+h3{font-size:12px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:var(--muted);display:flex;align-items:center;gap:9px;margin-bottom:14px;flex:none}
+h3 i{width:26px;height:26px;border-radius:8px;background:var(--accent);color:#16202A;display:grid;place-items:center}
+h3 i svg{width:17px;height:17px;stroke-width:2.2}
+.src{font-size:13px;color:var(--muted);margin-top:auto;padding-top:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none}
+.src em{font-style:normal;font-weight:700;border:1px solid var(--border);border-radius:5px;padding:0 5px;margin-left:6px}
+.h,.p{display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:break-word;flex:none}
+.h{font-weight:700;-webkit-line-clamp:var(--n,2)}
+.p{color:var(--muted);-webkit-line-clamp:var(--n,2)}
+
+.way{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:12px;flex:1;min-height:0}
+.w{background:var(--inner);border-radius:10px;padding:14px 16px;display:flex;flex-direction:column}
+.w .h{font-size:19px;line-height:1.25;--n:3}.w .p{margin-top:6px;--n:3}
+.reg{display:grid;grid-template-columns:430px minmax(0,1fr);gap:26px;flex:1;min-height:0}
+.lead{display:flex;flex-direction:column}
+.ph{border-radius:10px;background:var(--inner);display:grid;place-items:center;color:var(--muted);overflow:hidden;flex:none;width:100%}
+.ph svg{width:44px;height:44px}
+.ph img{width:100%;height:100%;object-fit:cover;object-position:50% 30%;display:block}
+.lead .ph{height:262px}.noway .lead .ph{height:430px}
+.lead .h{font-size:26px;line-height:1.2;margin-top:16px;--n:4}.lead .p{font-size:16px;margin-top:10px;--n:3}
+.noway .lead .p{--n:7}
+.list{display:grid;grid-auto-rows:minmax(0,1fr);min-height:0}
+.n{display:flex;flex-direction:column;padding:10px 0;border-top:1px solid var(--line);width:100%}
+.n:first-child{border:0;padding-top:0}
+.n .h{font-size:18px;line-height:1.28}.n .p{margin-top:4px;font-size:14.5px;--n:2}
+.noway .n .p{--n:1}
+.side{grid-column:2;grid-row:2/-1;display:grid;grid-auto-rows:minmax(0,1fr);gap:12px;min-height:0}
+.side button{display:flex;flex-direction:column;flex:1}
+.side .ph{height:122px;margin-bottom:12px}
+.side .h{font-size:19px;line-height:1.25;--n:5}.side .p{margin-top:8px;font-size:14px;--n:3}
+.empty{flex:1;display:grid;place-items:center;text-align:center;color:var(--muted);padding:12px}
+
+.veil{position:absolute;inset:0;background:rgba(15,20,24,.55);display:grid;place-items:center}
+.sheet{width:880px;max-height:900px;background:var(--card);border-radius:12px;padding:28px 32px;display:flex;flex-direction:column;overflow:hidden}
+.sheet .ph{height:360px;margin-bottom:22px}
+.sheet h2{font-size:34px;line-height:1.2;text-wrap:balance}
+.sheet p{font-size:21px;line-height:1.45;margin-top:14px;overflow-y:auto}
+.sheet .f{display:flex;align-items:center;gap:16px;margin-top:22px}
+.sheet .src{font-size:16px;margin:0;padding:0;flex:1}
+.x{height:52px;padding:0 20px 0 14px;border:1px solid var(--border);border-radius:10px;font-size:17px;font-weight:700;display:flex;align-items:center;gap:8px}
+`;
+
+class HaNewsCard extends HTMLElement {
+  setConfig(config) {
+    const c = { theme: 'light', title: 'Nachrichten', region_title: 'Region', national_title: 'Deutschland', world_title: 'Welt', way_title: 'Für unterwegs', near: [], way_words: [], hide: [], quiet: true, ...(config || {}) };
+    this._region = readFeeds(c.region, 'region');
+    this._side = [
+      { title: c.national_title, feeds: readFeeds(c.national, 'national') },
+      { title: c.world_title, feeds: readFeeds(c.world, 'world') },
+    ].filter((s) => s.feeds.length);
+    if (!this._region.length) throw new Error('ha-news-card: Unter "region" mindestens einen Feed eintragen (entity: sensor.…)');
+    this._config = c;
+    this._broken = this._broken || new Set();
+    this._seen = null;
+    this._open = null;
+    this._queue();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    if (!this._config) return;
+    if (this.isConnected && !this._root) this._build();
+    const feeds = [...this._region, ...this._side.flatMap((s) => s.feeds)];
+    const seen = [!!(hass && hass.themes && hass.themes.darkMode), ...feeds.map((f) => hass && hass.states && hass.states[f.entity])];
+    if (!this._seen || seen.some((s, i) => s !== this._seen[i])) {
+      this._seen = seen;
+      this._queue();
+    }
+  }
+
+  getCardSize() {
+    return 12;
+  }
+
+  _now() {
+    return new Date();
+  }
+
+  connectedCallback() {
+    if (this._config && !this._root) this._build();
+    clearInterval(this._tick);
+    this._tick = setInterval(() => this._onTick(), 1000);
+    if (this._root && !this._ro) this._watch();
+    this._queue();
+  }
+
+  disconnectedCallback() {
+    clearInterval(this._tick);
+    if (this._ro) this._ro.disconnect();
+    this._ro = null;
+  }
+
+  _watch() {
+    if (typeof ResizeObserver === 'undefined') return;
+    this._ro = new ResizeObserver(() => this._fit());
+    this._ro.observe(this);
+  }
+
+  _build() {
+    if (!this.shadowRoot) this.attachShadow({ mode: 'open' });
+    this.style.height = String(this._config.height || 'calc(100vh - var(--header-height, 56px))');
+    this.shadowRoot.innerHTML = `<style>${STYLE}</style><div class="stage" id="stage" lang="de"></div>`;
+    this._root = this.shadowRoot;
+    this._stage = this._root.getElementById('stage');
+    this._root.addEventListener('click', (ev) => this._onClick(ev));
+    this._root.addEventListener('keydown', (ev) => ev.key === 'Escape' && this._show(null));
+    // Fehler beim Bild steigen nicht auf, deshalb in der Fangphase lauschen.
+    this._root.addEventListener('error', (ev) => {
+      if (ev.target.tagName !== 'IMG') return;
+      this._broken.add(ev.target.getAttribute('src'));
+      this._queue();
+    }, true);
+    this._watch();
+    this._queue();
+  }
+
+  /** Die Entwurfsfläche 1280 × 1024 als Ganzes auf die verfügbare Größe skalieren und mittig setzen. */
+  _fit() {
+    const w = this.clientWidth;
+    const h = this.clientHeight;
+    if (!w || !h || !this._stage) return;
+    const k = Math.min(w / DESIGN_W, h / DESIGN_H);
+    this._stage.style.transform = `translate(${Math.max(0, (w - DESIGN_W * k) / 2)}px, ${Math.max(0, (h - DESIGN_H * k) / 2)}px) scale(${k})`;
+  }
+
+  _queue() {
+    if (this._raf || !this._root) return;
+    this._raf = requestAnimationFrame(() => {
+      this._raf = null;
+      try {
+        this._render();
+      } catch (e) {
+        console.error('ha-news-card:', e);
+      }
+    });
+  }
+
+  _onTick() {
+    if (!this._root) return;
+    const now = this._now().getTime();
+    if (this._open && now > this._until) this._show(null);
+    const minute = Math.floor(now / 60000);
+    if (minute !== this._minute) {
+      this._minute = minute;
+      this._queue();
+    }
+  }
+
+  _onClick(ev) {
+    const path = ev.composedPath();
+    const b = path.find((n) => n.dataset && n.dataset.i !== undefined);
+    if (b) {
+      this._show(this._items[Number(b.dataset.i)] || null);
+    } else if (this._open && (path.some((n) => n.id === 'close') || !path.some((n) => n.id === 'sheet'))) {
+      this._show(null);
+    }
+  }
+
+  _show(item) {
+    if (!item && !this._open) return;
+    this._open = item;
+    this._until = this._now().getTime() + CLOSE_AFTER;
+    this._queue();
+  }
+
+  _photo(i, always) {
+    const ok = i.image && !this._broken.has(i.image);
+    if (!ok && !always) return '';
+    return `<div class="ph">${ok ? `<img src="${esc(i.image)}" alt="" referrerpolicy="no-referrer">` : ic('photo')}</div>`;
+  }
+
+  _src(i, now) {
+    return `<div class="src">${esc([i.source, ago(i.t, now)].filter(Boolean).join(', '))}${i.paid ? `<em>${esc(i.paid)}</em>` : ''}</div>`;
+  }
+
+  _item(i, cls, photo, now) {
+    const n = this._items.push(i) - 1;
+    return `<button class="${cls}" data-i="${n}">${photo}<span class="h">${esc(i.title)}</span>${i.text ? `<span class="p">${esc(i.text)}</span>` : ''}${this._src(i, now)}</button>`;
+  }
+
+  _render() {
+    const c = this._config;
+    const d = this._now();
+    const now = d.getTime();
+    const states = this._hass && this._hass.states;
+    const dark = c.theme === 'dark' || (c.theme === 'auto' && !!(this._hass && this._hass.themes && this._hass.themes.darkMode));
+    this.dataset.theme = dark ? 'dark' : 'light';
+    const opts = { hide: [].concat(c.hide), quiet: c.quiet !== false };
+
+    const reg = collect(states, this._region, opts);
+    const r = region(reg.items, { now, near: [].concat(c.near), way: [].concat(c.way_words) });
+    const side = this._side.map((s) => {
+      const got = collect(states, s.feeds, opts);
+      return { ...s, down: got.down, item: top(got.items, { now }) };
+    });
+    const down = [...reg.down, ...side.flatMap((s) => s.down)];
+    const count = r.road.length + (r.lead ? 1 : 0) + r.list.length;
+    const line = down.length
+      ? `Kein Empfang: ${down.join(', ')}`
+      : `${count} ${count === 1 ? 'Meldung' : 'Meldungen'} aus der Region${r.road.length ? `, ${r.road.length} davon für unterwegs` : ''}`;
+
+    this._items = [];
+    const empty = (names) => `<div class="empty">${names.length ? `Kein Empfang von ${esc(names.join(', '))}. Gibt es den Sensor in Home Assistant?` : 'Gerade keine Meldungen.'}</div>`;
+    const way = r.road.length ? `<section class="c"><h3><i>${ic('way')}</i>${esc(c.way_title)}</h3><div class="way">${r.road.map((i) => this._item(i, 'w', '', now)).join('')}</div></section>` : '';
+    const main = r.lead
+      ? `<div class="reg">${this._item(r.lead, 'lead', this._photo(r.lead, true), now)}<div class="list">${r.list.map((i) => this._item(i, 'n', '', now)).join('')}</div></div>`
+      : empty(reg.down);
+    const right = side.map((s) => `<section class="c"><h3>${esc(s.title)}</h3>${s.item ? this._item(s.item, '', this._photo(s.item, false), now) : empty(s.down)}</section>`).join('');
+    const o = this._open;
+    const sheet = o ? `<div class="veil"><div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-label="${esc(o.title)}">${this._photo(o, false)}<h2>${esc(o.title)}</h2>${o.text ? `<p>${esc(o.text)}</p>` : ''}<div class="f">${this._src(o, now)}<button class="x" id="close">${ic('close')}Schließen</button></div></div></div>` : '';
+
+    const html = `
+<header class="c head"><div class="ico">${ic('news')}</div><div class="t"><b>${esc(c.title)}</b><span>${esc(line)}</span></div>
+<div class="clock"><b class="num">${two(d.getHours())}:${two(d.getMinutes())}</b><span>${esc(d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' }))}</span></div></header>
+${way}<section class="c"><h3>${esc(c.region_title)}</h3>${main}</section>
+<div class="side">${right}</div>${sheet}`;
+    if (html === this._html) return;
+    this._html = html;
+    this._stage.className = `stage${way ? '' : ' noway'}`;
+    this._stage.innerHTML = html;
+    this._fit();
+    if (o && this._focused !== o) this._root.getElementById('close').focus({ preventScroll: true });
+    this._focused = o;
+  }
+
+  static getStubConfig(hass) {
+    const found = Object.keys((hass && hass.states) || {}).filter((id) => /^sensor\./.test(id) && Array.isArray(hass.states[id].attributes.entries));
+    return { theme: 'auto', region: found.length ? found.slice(0, 1) : ['sensor.news'] };
+  }
+}
+
+if (!customElements.get('ha-news-card')) {
+  customElements.define('ha-news-card', HaNewsCard);
+  window.customCards = window.customCards || [];
+  window.customCards.push({
+    type: 'ha-news-card',
+    name: 'ha-news-card',
+    description: 'Nachrichten für morgens: Meldungen für unterwegs, die Region mit Aufmacher und je eine Top-Meldung aus Deutschland und der Welt.',
+  });
+  console.info(`%c ha-news-card ${VERSION} `, 'background:#1E9E7A;color:#fff;border-radius:3px');
+}

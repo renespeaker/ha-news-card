@@ -1,3 +1,46 @@
 # Nachrichtenkarte fürs Wall Panel
 
-Karte für Home Assistant, die Einrichtung folgt mit der ersten Version.
+Eine Seite für Home Assistant, gebaut für ein Wall Panel (1280 × 1024, quer): morgens kurz draufschauen und losfahren. **80 % Region**, dazu je eine Top-Meldung aus Deutschland und der Welt.
+
+![Nachrichten mit Beispieldaten, hell](docs/vorschau.png)
+
+[Dunkel](docs/vorschau-dunkel.png), [geöffnete Meldung](docs/vorschau-meldung.png). *Alle Meldungen sind ausgedacht.*
+
+Gleiches Aussehen wie die anderen Wall-Panel-Karten, siehe [docs/design-system.md](docs/design-system.md).
+
+## Was die Karte zeigt
+
+- **Für unterwegs:** bis zu drei regionale Meldungen der letzten drei Tage über Brücken, Sperrungen, Baustellen, Bus und Bahn. Was aufhalten kann, steht links. Gibt es keine, verschwindet der Bereich.
+- **Region:** ein Aufmacher mit Bild und eine Liste, zusammen mit „Für unterwegs“ acht Meldungen. Neues und Orte aus `near` stehen vorn, eine einzelne Quelle füllt höchstens die halbe Liste, solange andere etwas haben. Doppelte Meldungen erscheinen einmal.
+- **Deutschland und Welt:** je die oberste Meldung des Feeds.
+- **Antippen** öffnet den Kurztext aus dem Feed groß. Er schließt sich nach 90 Sekunden von selbst. Ganze Artikel lädt die Karte nicht.
+- **Bezahlartikel** tragen das Schild der Zeitung, wenn es im Titel in eckigen Klammern steht, z. B. „GA+“.
+
+## Einbau
+
+1. HACS → **Benutzerdefinierte Repositories** → `https://github.com/renespeaker/ha-news-card`, Typ **Dashboard**, herunterladen, Browser neu laden.
+2. Die Integration [Feedparser](https://github.com/custom-components/feedparser) (ab 1.5.0) über HACS installieren und je Feed einen Sensor anlegen, siehe [examples/feeds.yaml](examples/feeds.yaml).
+3. Eine Ansicht vom Typ **Panel (eine Karte)** anlegen, siehe [examples/wandpanel.yaml](examples/wandpanel.yaml).
+
+| Option | Bedeutung |
+|---|---|
+| `region` | **Pflicht.** Feeds der Region, je `entity` und `name` (Quelle, wie sie unter der Meldung steht) |
+| `national`, `world` | Feeds für Deutschland und die Welt, gleiche Schreibweise |
+| `near` | Orte in der Nähe; Meldungen darüber rücken nach vorn |
+| `way_words` | Zusätzliche Wörter im Titel, die zu „Für unterwegs“ gehören |
+| `hide` | Meldungen mit diesen Wörtern im Titel weglassen |
+| `quiet` | `true` (Standard) lässt Meldungen über Mord, Sexualverbrechen und Ähnliches weg, weil Kinder mitlesen. `false` zeigt alles |
+| `region_title`, `national_title`, `world_title`, `way_title`, `title` | Überschriften |
+| `theme` | `light` (Standard), `dark` oder `auto` (folgt Home Assistant) |
+
+Die Bilder lädt der Browser direkt von der Seite der jeweiligen Zeitung.
+
+## Entwickeln
+
+```sh
+npm test                # Logik-Tests
+npm run build           # dist/ha-news-card.js aus src/ bauen
+node test/preview.mjs   # Vorschaubilder in docs/ (braucht Playwright)
+```
+
+Lizenz: [MIT](LICENSE)

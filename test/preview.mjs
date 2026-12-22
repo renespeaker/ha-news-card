@@ -1,0 +1,48 @@
+// Vorschau-Bilder mit ausgedachten Meldungen: node test/preview.mjs  → docs/vorschau*.png
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { STATES, CONFIG, NOW } from './fixture.mjs';
+const { chromium } = createRequire(import.meta.url)('playwright');
+
+const card = readFileSync('dist/ha-news-card.js', 'utf8');
+const { CASE, OUT } = process.env; // eigene Daten: CASE=datei.json (states, config, now) OUT=ordner
+const own = CASE ? JSON.parse(readFileSync(CASE, 'utf8')) : null;
+const data = own || { states: STATES, config: CONFIG, now: NOW.getTime() };
+const dir = OUT || 'docs';
+const shots = [
+  [`${dir}/vorschau.png`, false, null],
+  [`${dir}/vorschau-dunkel.png`, true, null],
+  [`${dir}/vorschau-meldung.png`, false, '.lead'],
+];
+const art = (a, b) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 430 262" preserveAspectRatio="xMidYMid slice"><rect width="430" height="262" fill="#${b}"/><circle cx="330" cy="70" r="30" fill="#fff" opacity=".7"/><path d="M0 190 110 110l80 60 90-80 150 110v62H0z" fill="#${a}" opacity=".55"/><path d="M0 225q110-50 215-15t215-10v62H0z" fill="#${a}"/></svg>`;
+const browser = await chromium.launch();
+for (const [file, dark, click] of shots) {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 1024 }, deviceScaleFactor: Number(process.env.DSF || 1), timezoneId: 'Europe/Berlin', locale: 'de-DE' });
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => console.log('Fehler:', e.message));
+  page.on('console', (m) => m.type() === 'error' && !/ERR_|Failed to load/.test(m.text()) && console.log('Browser:', m.text()));
+  await page.route('https://bilder.test/**', (r) => {
+    const [a, b] = new URL(r.request().url()).pathname.slice(1, -4).split('-');
+    return r.fulfill({ contentType: 'image/svg+xml', body: art(a, b) });
+  });
+  await page.setContent('<body style="margin:0"><div id="w" style="width:1280px;height:1024px"></div>');
+  await page.addScriptTag({ content: card });
+  await page.evaluate(({ states, config, now, dark }) => {
+    const el = document.createElement('ha-news-card');
+    el.setConfig({ ...config, height: '1024px' });
+    el._now = () => new Date(now);
+    document.getElementById('w').appendChild(el);
+    el.hass = { states, themes: { darkMode: dark } };
+  }, { ...data, dark });
+  await page.waitForTimeout(700);
+  if (click) {
+    await page.locator(click).click();
+    await page.waitForTimeout(300);
+  }
+  const over = await page.evaluate(() => [...document.querySelector('ha-news-card').shadowRoot.querySelectorAll('.c,button,.list,.reg,.side')].filter((e) => e.scrollHeight > e.clientHeight + 1).map((e) => `${e.className} ${e.scrollHeight}/${e.clientHeight}: ${e.textContent.slice(0, 40)}`));
+  if (over.length) console.log(`${file}: abgeschnitten`, over);
+  await page.screenshot({ path: file });
+  await ctx.close();
+  console.log(file);
+}
+await browser.close();

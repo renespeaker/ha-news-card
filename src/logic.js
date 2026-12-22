@@ -1,0 +1,173 @@
+export const HOUR = 3600000;
+
+/** Titel, die mit dem Weg zu tun haben: Brücken, Straßen, Bus und Bahn. */
+const WAY = new RegExp(
+  [
+    'brücke(?!nforum)', 'sperr', 'baustell', 'umleit', 'stadtbahn', 'straßenbahn', 'autobahn', 's-bahn', 'haltestell', 'haltepunkt',
+    'fahrplan', 'streik', 'unfall', 'glätte', 'glatteis', 'verkehrschaos', 'verkehrskontroll', 'tempo \\d',
+    '(?<!\\p{L})(?:stau(?!see|den|b)|bus(?!ch|iness|se?rl)|bahn|zug(?!\\p{L})|züge(?!\\p{L})|tunnel|linie s?\\d|[ab] ?\\d{1,3}(?!\\p{L}|\\d))',
+  ].join('|'),
+  'iu',
+);
+
+/** Davon das, was heute aufhalten kann; steht vorn. */
+const ACUTE = /sperr|baustell|umleit|streik|unfall|glätte|glatteis|verkehrschaos|(?<!\p{L})stau(?!see|den|b)|fällt aus|fallen aus|verspät/iu;
+
+/** Meldungen, die im Flur niemand vor den Kindern lesen möchte. */
+const HARSH = /mord(?!en\b|sspaß)|tötung|getötet|totschlag|leiche|sexual|sexuell|vergewalt|missbrauch|kinderporn|messerangriff|messerattacke|erstochen|erschossen|enthauptet|suizid/iu;
+
+const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', shy: '', auml: 'ä', ouml: 'ö', uuml: 'ü', Auml: 'Ä', Ouml: 'Ö', Uuml: 'Ü', szlig: 'ß', ndash: '–', mdash: '—', hellip: '…', bdquo: '„', ldquo: '“', rdquo: '”', euro: '€' };
+
+/** HTML zu einfachem Text. Entitäten erst nach dem Entfernen der Tags auflösen. */
+export function plain(html) {
+  return String(html === null || html === undefined ? '' : html)
+    .replace(/<!\[CDATA\[|\]\]>/g, '')
+    .replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (m, k) => {
+      if (k[0] !== '#') return k in ENT ? ENT[k] : m;
+      const n = /^#x/i.test(k) ? parseInt(k.slice(2), 16) : Number(k.slice(1));
+      return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : '';
+    })
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Zeitpunkt in ms oder null. Versteht ISO mit +0100 (ohne Doppelpunkt) und RSS-Datum. */
+export function when(s) {
+  const t = Date.parse(String(s || '').trim().replace(/([+-]\d\d)(\d\d)$/, (m, a, b, i, all) => (/T/.test(all) ? `${a}:${b}` : m)));
+  return Number.isFinite(t) ? t : null;
+}
+
+const safeUrl = (u) => (typeof u === 'string' && /^https?:\/\//i.test(u) ? u : null);
+
+/** Ein Eintrag aus dem Attribut "entries" von Feedparser, vereinheitlicht. */
+export function readEntry(e, source, order = 0) {
+  if (!e || typeof e !== 'object') return null;
+  let title = plain(e.title);
+  const paid = /^\[([^\]]{1,6}\+)\]\s*/.exec(title);
+  if (paid) title = title.slice(paid[0].length);
+  title = title.replace(/^(?:[A-ZÄÖÜ]{2,7}(?:-[A-ZÄÖÜ]{1,5})?:\s*)+/, '');
+  if (!title) return null;
+  const text = plain(e.summary || e.description).replace(/^[^()]{2,60}\(ots\)\s*-\s*/, '').replace(/\s*(?:\.\.\.|…)$/, ' …');
+  const image = safeUrl(e.image);
+  return {
+    title,
+    text: text === title ? '' : text,
+    paid: paid ? paid[1] : '',
+    link: safeUrl(e.link) || '',
+    image: image && !/home-assistant\.io\/images\/favicon/.test(image) ? image : null,
+    t: when(e.published || e.updated || e.created),
+    source,
+    order,
+  };
+}
+
+/** Vergleichsschlüssel ohne Ziffern, damit von „Update Nr. 11“ und „Nr. 12“ nur das neuere bleibt. */
+const key = (s) => s.toLowerCase().replace(/[^\p{L}]+/gu, ' ').trim();
+const words = (s) => new Set(key(s).split(' ').filter((w) => w.length > 4));
+
+export function similar(a, b) {
+  if (key(a) === key(b)) return true;
+  const x = words(a);
+  const y = words(b);
+  const same = [...x].filter((w) => y.has(w)).length;
+  return same >= 3 && same / Math.min(x.size, y.size) >= 0.6;
+}
+
+/** Doppelte entfernen; bei gleichen Meldungen bleibt die zuerst genannte. */
+export function unique(items) {
+  const out = [];
+  for (const i of items) {
+    if (!out.some((o) => (o.link && o.link === i.link) || similar(o.title, i.title))) out.push(i);
+  }
+  return out;
+}
+
+const has = (list, s) => list.some((w) => s.toLowerCase().includes(String(w).toLowerCase()));
+
+export const isHarsh = (i) => HARSH.test(`${i.title} ${i.text}`);
+export const isWay = (i, extra = []) => WAY.test(i.title) || has(extra, i.title);
+
+/** Punkte für die Reihenfolge: neu ist gut, Nähe zählt extra, Bezahlartikel etwas weniger. */
+function rank(i, near, now) {
+  const age = i.t === null ? 48 : Math.max(0, (now - i.t) / HOUR);
+  return -age + (has(near, `${i.title} ${i.text}`) ? 14 : 0) - (i.paid ? 5 : 0);
+}
+
+/**
+ * Regionale Meldungen aufteilen: unterwegs (bis 3), Aufmacher und Liste, zusammen `count`.
+ * Eine Quelle füllt höchstens die Hälfte der Liste, solange es andere gibt.
+ */
+export function region(items, { now, near = [], way = [], count = 8, wayMax = 3, wayHours = 72, hours = 96 }) {
+  const byNew = (a, b) => (b.t || 0) - (a.t || 0);
+  const all = unique([...items].sort(byNew));
+  const young = (i, h) => i.t !== null && now - i.t < h * HOUR;
+  const road = all.filter((i) => isWay(i, way) && young(i, wayHours))
+    .sort((a, b) => ACUTE.test(b.title) - ACUTE.test(a.title)).slice(0, wayMax);
+  const left = all.filter((i) => !road.includes(i)).sort((a, b) => rank(b, near, now) - rank(a, near, now));
+  const rest = [...left.filter((i) => young(i, hours)), ...left.filter((i) => !young(i, hours))];
+  const lead = rest.find((i) => i.image) || rest[0] || null;
+  const n = Math.max(0, count - road.length - (lead ? 1 : 0));
+  const cap = Math.ceil(n / 2);
+  const used = {};
+  const pool = rest.filter((i) => i !== lead);
+  const list = pool.filter((i) => (used[i.source] = (used[i.source] || 0) + 1) <= cap).slice(0, n);
+  for (const i of pool) if (list.length < n && !list.includes(i)) list.push(i);
+  return { road, lead, list };
+}
+
+/** Top-Meldung: die Reihenfolge des Feeds gilt, weil die Redaktion sie festlegt. */
+export function top(items, { now, hours = 36 }) {
+  const s = [...items].sort((a, b) => a.order - b.order);
+  return s.find((i) => i.t !== null && now - i.t < hours * HOUR) || s[0] || null;
+}
+
+export const two = (n) => String(n).padStart(2, '0');
+const DAY = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
+
+/** „vor 12 min“, „heute 07:10“, „gestern 10:54“, „Montag 15:18“ oder „12.12.“ */
+export function ago(t, now) {
+  if (t === null) return '';
+  const min = Math.floor((now - t) / 60000);
+  if (min < 1) return 'gerade eben';
+  if (min < 60) return `vor ${min} min`;
+  const d = new Date(t);
+  const n = new Date(now);
+  const days = Math.round((new Date(n.getFullYear(), n.getMonth(), n.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / (24 * HOUR));
+  const hm = `${two(d.getHours())}:${two(d.getMinutes())}`;
+  if (days === 0) return `heute ${hm}`;
+  if (days === 1) return `gestern ${hm}`;
+  if (days < 7) return `${DAY[d.getDay()]} ${hm}`;
+  return `${d.getDate()}.${d.getMonth() + 1}.`;
+}
+
+/** Feeds einer Rubrik: Text, Liste von Texten oder Liste aus { entity, name }. */
+export function readFeeds(v, where) {
+  const list = v === undefined || v === null ? [] : [].concat(v);
+  return list.map((f) => {
+    const o = typeof f === 'string' ? { entity: f } : f || {};
+    if (typeof o.entity !== 'string' || !/^sensor\./.test(o.entity)) throw new Error(`ha-news-card: Unter "${where}" fehlt bei einem Feed "entity: sensor.…"`);
+    return { entity: o.entity, name: o.name || '' };
+  });
+}
+
+/** Alle Meldungen einer Rubrik und die Feeds, die gerade nichts liefern. */
+export function collect(states, feeds, { hide = [], quiet = true } = {}) {
+  const items = [];
+  const down = [];
+  for (const f of feeds) {
+    const s = states && states[f.entity];
+    const name = f.name || (s && s.attributes && s.attributes.friendly_name) || f.entity;
+    const entries = s && s.attributes && s.attributes.entries;
+    if (!Array.isArray(entries) || s.state === 'unavailable') {
+      down.push(name);
+      continue;
+    }
+    entries.forEach((e, i) => {
+      const x = readEntry(e, name, i);
+      if (x && !(quiet && isHarsh(x)) && !has(hide, x.title)) items.push(x);
+    });
+  }
+  return { items, down };
+}

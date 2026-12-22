@@ -1,0 +1,21 @@
+# Eigene Ansicht „Nachrichten“ fürs Wall Panel (1280 × 1024)
+type: panel
+title: Nachrichten
+path: nachrichten
+icon: mdi:newspaper-variant-outline
+cards:
+  - type: custom:ha-news-card
+    theme: auto
+    region_title: Musterstadt
+    near: [Lindenau]                 # Orte in der Nähe rücken nach vorn
+    region:                          # 8 Meldungen, davon bis zu 3 „Für unterwegs“
+      - entity: sensor.news_zeitung
+        name: Tageblatt
+      - entity: sensor.news_stadt
+        name: Stadt Musterstadt
+    national:                        # eine Top-Meldung
+      - entity: sensor.news_deutschland
+        name: Tagesschau
+    world:                           # eine Top-Meldung
+      - entity: sensor.news_welt
+        name: Tagesschau

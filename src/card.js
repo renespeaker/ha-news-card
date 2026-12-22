@@ -5,14 +5,21 @@ import {
   top,
   ago,
   two,
+  remember,
+  isNew,
 } from './logic.js';
 
-const VERSION = '0.1.0';
+const VERSION = '0.2.0';
 const DESIGN_W = 1280;
 const DESIGN_H = 1024;
 const CLOSE_AFTER = 90000; // Meldung schließt sich von selbst, das Panel hängt im Flur
 
+const STORE = 'ha-news-card';
+const NOTE_FOR = 8000; // so lange steht „Nichts Neues“ im Knopf
+let checked = 0; // letzter gelungener Abruf; gilt für alle Karten der Seite, auch nach dem Wechsel der Ansicht
+
 const P = {
+  again: '<path d="M20 11a8 8 0 0 0-14.3-4L3.5 9.5M4 13a8 8 0 0 0 14.3 4l2.2-2.5"/><path d="M3.5 4.5v5h5M20.5 19.5v-5h-5"/>',
   news: '<path d="M4 5h13v13a2 2 0 0 0 2 2H6a2 2 0 0 1-2-2z"/><path d="M17 9h3v9a2 2 0 0 1-2 2"/><path d="M7.5 9h6M7.5 12.5h6M7.5 16h4"/>',
   way: '<path d="M8 3 5 21M16 3l3 18M12 4v3M12 11v3M12 18v3"/>',
   photo: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.6"/><path d="m4 17 5-4 3 2.5 4-4.5 4 4"/>',
@@ -41,6 +48,10 @@ button:focus-visible{outline:3px solid var(--text);outline-offset:2px}
 .head .t{flex:1;min-width:0;line-height:1.3}
 .head .t b{font-size:26px;font-weight:700;display:block}
 .head .t span{font-size:15px;font-weight:600;display:block;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.again{height:46px;padding:0 16px 0 12px;border:1px solid var(--border);border-radius:10px;font-size:15px;font-weight:600;display:flex;align-items:center;gap:10px;flex:none;margin-right:12px}
+.again.on svg{animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.again.on svg{animation:none;opacity:.5}}
 .head .clock{text-align:right;flex:none;line-height:1.3}
 .head .clock b{font-size:34px;font-weight:700;display:block;line-height:1}
 .head .clock span{font-size:13px;color:var(--muted)}
@@ -50,6 +61,7 @@ h3 i{width:26px;height:26px;border-radius:8px;background:var(--accent);color:#16
 h3 i svg{width:17px;height:17px;stroke-width:2.2}
 .src{font-size:13px;color:var(--muted);margin-top:auto;padding-top:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none}
 .src em{font-style:normal;font-weight:700;border:1px solid var(--border);border-radius:5px;padding:0 5px;margin-left:6px}
+.src strong{font-weight:700;background:var(--text);color:var(--card);border-radius:5px;padding:1px 6px;margin-right:7px}
 .h,.p{display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:break-word;flex:none}
 .h{font-weight:700;-webkit-line-clamp:var(--n,2)}
 .p{color:var(--muted);-webkit-line-clamp:var(--n,2)}
@@ -88,13 +100,16 @@ h3 i svg{width:17px;height:17px;stroke-width:2.2}
 
 class HaNewsCard extends HTMLElement {
   setConfig(config) {
-    const c = { theme: 'light', title: 'Nachrichten', region_title: 'Region', national_title: 'Deutschland', world_title: 'Welt', way_title: 'Für unterwegs', near: [], way_words: [], hide: [], quiet: true, ...(config || {}) };
+    const c = { theme: 'light', title: 'Nachrichten', region_title: 'Region', national_title: 'Deutschland', world_title: 'Welt', way_title: 'Für unterwegs', near: [], way_words: [], hide: [], quiet: true, refresh: 10, ...(config || {}) };
     this._region = readFeeds(c.region, 'region');
     this._side = [
       { title: c.national_title, feeds: readFeeds(c.national, 'national') },
       { title: c.world_title, feeds: readFeeds(c.world, 'world') },
     ].filter((s) => s.feeds.length);
     if (!this._region.length) throw new Error('ha-news-card: Unter "region" mindestens einen Feed eintragen (entity: sensor.…)');
+    const every = Number(c.refresh);
+    if (!(every >= 0)) throw new Error('ha-news-card: "refresh" ist eine Zahl in Minuten, 0 schaltet das automatische Abrufen ab');
+    this._every = every ? Math.max(5, every) * 60000 : 0;
     this._config = c;
     this._broken = this._broken || new Set();
     this._seen = null;
@@ -106,12 +121,17 @@ class HaNewsCard extends HTMLElement {
     this._hass = hass;
     if (!this._config) return;
     if (this.isConnected && !this._root) this._build();
-    const feeds = [...this._region, ...this._side.flatMap((s) => s.feeds)];
+    const feeds = this._feeds();
     const seen = [!!(hass && hass.themes && hass.themes.darkMode), ...feeds.map((f) => hass && hass.states && hass.states[f.entity])];
     if (!this._seen || seen.some((s, i) => s !== this._seen[i])) {
       this._seen = seen;
       this._queue();
     }
+    this._auto();
+  }
+
+  _feeds() {
+    return [...this._region, ...this._side.flatMap((s) => s.feeds)];
   }
 
   getCardSize() {
@@ -185,6 +205,8 @@ class HaNewsCard extends HTMLElement {
     if (!this._root) return;
     const now = this._now().getTime();
     if (this._open && now > this._until) this._show(null);
+    if (this._note) this._status();
+    this._auto();
     const minute = Math.floor(now / 60000);
     if (minute !== this._minute) {
       this._minute = minute;
@@ -192,8 +214,81 @@ class HaNewsCard extends HTMLElement {
     }
   }
 
+  /** Beim Öffnen und danach alle `refresh` Minuten abrufen, solange die Karte zu sehen ist. */
+  _auto() {
+    if (!this._every || !this._root || !this.isConnected || document.hidden) return;
+    const now = this._now().getTime();
+    if (now - Math.max(checked, this._tried || 0) >= this._every) this._check(false);
+  }
+
+  /** Feedparser bitten, die Feeds jetzt zu laden. Home Assistant antwortet erst, wenn das erledigt ist. */
+  async _check(byHand) {
+    if (this._busy) return;
+    const hass = this._hass;
+    const ids = this._feeds().map((f) => f.entity).filter((id) => hass && hass.states && hass.states[id]);
+    if (!ids.length || typeof hass.callService !== 'function') return;
+    const start = this._now().getTime();
+    this._busy = true;
+    this._tried = start;
+    this._note = null;
+    this._status();
+    let ok = true;
+    try {
+      await hass.callService('homeassistant', 'update_entity', { entity_id: [...new Set(ids)] });
+      checked = this._now().getTime();
+      await new Promise((done) => setTimeout(done, 600)); // die neuen Zustände kommen kurz nach der Antwort
+    } catch (e) {
+      ok = false;
+      console.warn('ha-news-card: Abruf fehlgeschlagen', e);
+    }
+    this._busy = false;
+    if (byHand) {
+      this._note = { start, ok, until: this._now().getTime() + NOTE_FOR };
+    }
+    this._queue();
+  }
+
+  /** Beschriftung des Knopfs, ohne die Meldungen neu zu zeichnen. */
+  _status() {
+    const b = this._root && this._root.getElementById('again');
+    if (!b) return;
+    const now = this._now().getTime();
+    if (this._note && now > this._note.until) this._note = null;
+    const t = new Date(checked);
+    let text = checked ? `Stand ${two(t.getHours())}:${two(t.getMinutes())}` : 'Aktualisieren';
+    if (this._busy) text = 'Suche Neues …';
+    else if (this._note && !this._note.ok) text = 'Abruf fehlgeschlagen';
+    else if (this._note) {
+      const n = (this._shown || []).filter((i) => isNew(this._mem, i, now, this._note.start)).length;
+      text = n ? `${n} ${n === 1 ? 'neue Meldung' : 'neue Meldungen'}` : 'Nichts Neues';
+    }
+    b.classList.toggle('on', !!this._busy);
+    const s = b.querySelector('span');
+    if (s.textContent !== text) s.textContent = text;
+  }
+
+  _remember(items, now) {
+    if (this._mem === undefined) {
+      try {
+        this._mem = JSON.parse(localStorage.getItem(STORE));
+      } catch (e) {
+        this._mem = null;
+      }
+    }
+    const next = remember(this._mem, items, now);
+    if (next === this._mem) return;
+    this._mem = next;
+    try {
+      localStorage.setItem(STORE, JSON.stringify(next));
+    } catch (e) { /* ohne Speicher gelten die Marken nur bis zum Neuladen */ }
+  }
+
   _onClick(ev) {
     const path = ev.composedPath();
+    if (path.some((n) => n.id === 'again')) {
+      this._check(true);
+      return;
+    }
     const b = path.find((n) => n.dataset && n.dataset.i !== undefined);
     if (b) {
       this._show(this._items[Number(b.dataset.i)] || null);
@@ -216,7 +311,7 @@ class HaNewsCard extends HTMLElement {
   }
 
   _src(i, now) {
-    return `<div class="src">${esc([i.source, ago(i.t, now)].filter(Boolean).join(', '))}${i.paid ? `<em>${esc(i.paid)}</em>` : ''}</div>`;
+    return `<div class="src">${isNew(this._mem, i, now) ? '<strong>Neu</strong>' : ''}${esc([i.source, ago(i.t, now)].filter(Boolean).join(', '))}${i.paid ? `<em>${esc(i.paid)}</em>` : ''}</div>`;
   }
 
   _item(i, cls, photo, now) {
@@ -237,16 +332,18 @@ class HaNewsCard extends HTMLElement {
     const r = region(reg.items, { now, near: [].concat(c.near), way: [].concat(c.way_words) });
     const side = this._side.map((s) => {
       const got = collect(states, s.feeds, opts);
-      return { ...s, down: got.down, item: top(got.items, { now }) };
+      return { ...s, down: got.down, items: got.items, item: top(got.items, { now }) };
     });
-    const down = [...reg.down, ...side.flatMap((s) => s.down)];
+    this._remember([...reg.items, ...side.flatMap((s) => s.items)], now);
+    const down = [...new Set([...reg.down, ...side.flatMap((s) => s.down)])];
     const count = r.road.length + (r.lead ? 1 : 0) + r.list.length;
     const line = down.length
       ? `Kein Empfang: ${down.join(', ')}`
       : `${count} ${count === 1 ? 'Meldung' : 'Meldungen'} aus der Region${r.road.length ? `, ${r.road.length} davon für unterwegs` : ''}`;
 
     this._items = [];
-    const empty = (names) => `<div class="empty">${names.length ? `Kein Empfang von ${esc(names.join(', '))}. Gibt es den Sensor in Home Assistant?` : 'Gerade keine Meldungen.'}</div>`;
+    this._shown = [...r.road, r.lead, ...r.list, ...side.map((s) => s.item)].filter(Boolean);
+    const empty = (names) => `<div class="empty">${names.length ? `Kein Empfang von ${esc([...new Set(names)].join(', '))}. Gibt es den Sensor in Home Assistant?` : 'Gerade keine Meldungen.'}</div>`;
     const way = r.road.length ? `<section class="c"><h3><i>${ic('way')}</i>${esc(c.way_title)}</h3><div class="way">${r.road.map((i) => this._item(i, 'w', '', now)).join('')}</div></section>` : '';
     const main = r.lead
       ? `<div class="reg">${this._item(r.lead, 'lead', this._photo(r.lead, true), now)}<div class="list">${r.list.map((i) => this._item(i, 'n', '', now)).join('')}</div></div>`
@@ -257,13 +354,18 @@ class HaNewsCard extends HTMLElement {
 
     const html = `
 <header class="c head"><div class="ico">${ic('news')}</div><div class="t"><b>${esc(c.title)}</b><span>${esc(line)}</span></div>
+<button class="again" id="again" title="Jetzt nach neuen Meldungen suchen">${ic('again')}<span class="num"></span></button>
 <div class="clock"><b class="num">${two(d.getHours())}:${two(d.getMinutes())}</b><span>${esc(d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' }))}</span></div></header>
 ${way}<section class="c"><h3>${esc(c.region_title)}</h3>${main}</section>
 <div class="side">${right}</div>${sheet}`;
-    if (html === this._html) return;
+    if (html === this._html) {
+      this._status();
+      return;
+    }
     this._html = html;
     this._stage.className = `stage${way ? '' : ' noway'}`;
     this._stage.innerHTML = html;
+    this._status();
     this._fit();
     if (o && this._focused !== o) this._root.getElementById('close').focus({ preventScroll: true });
     this._focused = o;

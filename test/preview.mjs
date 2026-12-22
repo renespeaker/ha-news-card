@@ -25,22 +25,43 @@ for (const [file, dark, click] of shots) {
     const [a, b] = new URL(r.request().url()).pathname.slice(1, -4).split('-');
     return r.fulfill({ contentType: 'image/svg+xml', body: art(a, b) });
   });
-  await page.setContent('<body style="margin:0"><div id="w" style="width:1280px;height:1024px"></div>');
+  await page.route('https://karte.test/', (r) => r.fulfill({ contentType: 'text/html', body: '<!doctype html><body style="margin:0"><div id="w" style="width:1280px;height:1024px"></div>' }));
+  await page.goto('https://karte.test/'); // eigene Adresse, sonst gibt es kein localStorage
   await page.addScriptTag({ content: card });
   await page.evaluate(({ states, config, now, dark }) => {
     const el = document.createElement('ha-news-card');
     el.setConfig({ ...config, height: '1024px' });
     el._now = () => new Date(now);
     document.getElementById('w').appendChild(el);
-    el.hass = { states, themes: { darkMode: dark } };
+    // Zuerst ohne die jüngste Meldung zeigen, der Abruf bringt sie: So entsteht die Marke „Neu“.
+    const before = JSON.parse(JSON.stringify(states));
+    const id = [].concat(config.region).at(-1);
+    const s = before[id.entity || id];
+    if (s) s.attributes.entries.shift();
+    const hass = (st) => ({ states: st, themes: { darkMode: dark }, callService: async (...a) => { (window.calls ||= []).push(a); await new Promise((r) => setTimeout(r, 200)); if (window.fail) throw new Error('aus'); el.hass = hass(states); } });
+    el.hass = hass(before);
   }, { ...data, dark });
-  await page.waitForTimeout(700);
+  await page.waitForTimeout(1500);
   if (click) {
     await page.locator(click).click();
     await page.waitForTimeout(300);
   }
   const over = await page.evaluate(() => [...document.querySelector('ha-news-card').shadowRoot.querySelectorAll('.c,button,.list,.reg,.side')].filter((e) => e.scrollHeight > e.clientHeight + 1).map((e) => `${e.className} ${e.scrollHeight}/${e.clientHeight}: ${e.textContent.slice(0, 40)}`));
   if (over.length) console.log(`${file}: abgeschnitten`, over);
+  if (process.env.CHECK) {
+    const label = () => page.evaluate(() => document.querySelector('ha-news-card').shadowRoot.getElementById('again').textContent);
+    const log = [await label()];
+    await page.locator('#again').click();
+    log.push(await label());
+    await page.waitForTimeout(900);
+    log.push(await label());
+    await page.evaluate(() => { window.fail = true; });
+    await page.locator('#again').click();
+    await page.waitForTimeout(300);
+    log.push(await label());
+    console.log(log, JSON.stringify(await page.evaluate(() => window.calls)));
+    break;
+  }
   await page.screenshot({ path: file });
   await ctx.close();
   console.log(file);

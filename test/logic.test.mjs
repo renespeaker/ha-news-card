@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { plain, when, readEntry, similar, unique, isWay, isHarsh, region, top, ago, readFeeds, collect } from '../src/logic.js';
+import { plain, when, readEntry, similar, unique, isWay, isHarsh, region, top, ago, readFeeds, collect, remember, isNew } from '../src/logic.js';
 import { STATES, NOW } from './fixture.mjs';
 
 const now = NOW.getTime();
@@ -94,4 +94,21 @@ test('Feeds lesen und fehlende melden', () => {
   assert.deepEqual(r.down, ['Fehlt']);
   assert.equal(r.items.length, 4);
   assert.equal(collect(STATES, readFeeds('sensor.news_zeitung', 'region'), { quiet: false, hide: ['Hallenbad'] }).items.length, 4);
+});
+
+test('Neu ist nur, was nach dem ersten Blick auf einen Feed dazukommt', () => {
+  const a = it('alt', { entity: 'sensor.a' });
+  const b = it('frisch', { entity: 'sensor.a' });
+  const c = it('anderer Feed', { entity: 'sensor.b' });
+  const m1 = remember(null, [a], now);
+  assert.ok(!isNew(m1, a, now));
+  assert.equal(remember(m1, [a], now + 1000), m1);
+  const m2 = remember(m1, [a, b, c], now + 1000);
+  assert.deepEqual([a, b, c].map((x) => isNew(m2, x, now + 2000)), [false, true, false]);
+  assert.ok(!isNew(m2, b, now + 1000 + 3600000));
+  assert.ok(!isNew(m2, b, now + 3000, now + 2000));
+  // Ein Feed, der kurz ausfällt, macht seine Meldungen nicht neu; nach einer Woche wird aufgeräumt.
+  assert.ok(!isNew(remember(remember(m2, [], now + 2000), [a], now + 3000), a, now + 3000));
+  assert.deepEqual(remember(m2, [], now + 8 * 86400000).first, {});
+  assert.ok(!isNew(remember('kaputt', [a], now), a, now));
 });

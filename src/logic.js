@@ -3,7 +3,7 @@ export const HOUR = 3600000;
 /** Titel, die mit dem Weg zu tun haben: Brücken, Straßen, Bus und Bahn. */
 const WAY = new RegExp(
   [
-    'brücke(?!nforum)', 'sperr', 'baustell', 'umleit', 'stadtbahn', 'straßenbahn', 'autobahn', 's-bahn', 'haltestell', 'haltepunkt',
+    'brücke(?!n(?:forum|tag))', 'sperr', 'baustell', 'umleit', 'stadtbahn', 'straßenbahn', 'autobahn', 's-bahn', 'haltestell', 'haltepunkt',
     'fahrplan', 'streik', 'unfall', 'glätte', 'glatteis', 'verkehrschaos', 'verkehrskontroll', 'tempo \\d',
     '(?<!\\p{L})(?:stau(?!see|den|b)|bus(?!ch|iness|se?rl)|bahn|zug(?!\\p{L})|züge(?!\\p{L})|tunnel|linie s?\\d|[ab] ?\\d{1,3}(?!\\p{L}|\\d))',
   ].join('|'),

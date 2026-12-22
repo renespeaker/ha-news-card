@@ -27,4 +27,4 @@ Knöpfe: 44–46 px hoch, Rand `--border`, Ecken 10 px. Ein Blau steht nur für 
 
 - **`--accent`:** nur das Zeichen vor „Für unterwegs“.
 - **Keine Farben je Quelle oder Rubrik.** Die Quelle steht als gedämpfter Text unter der Meldung.
-- **Bezahlschranke:** kleines umrandetes Schild (`--border`), z. B. „GA+“.
+- **Bezahlschranke:** kleines umrandetes Schild (`--border`), z. B. „MT+“.

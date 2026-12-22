@@ -14,7 +14,7 @@ Gleiches Aussehen wie die anderen Wall-Panel-Karten, siehe [docs/design-system.m
 - **Region:** ein Aufmacher mit Bild und eine Liste, zusammen mit „Für unterwegs“ acht Meldungen. Neues und Orte aus `near` stehen vorn, eine einzelne Quelle füllt höchstens die halbe Liste, solange andere etwas haben. Doppelte Meldungen erscheinen einmal.
 - **Deutschland und Welt:** je die oberste Meldung des Feeds.
 - **Antippen** öffnet den Kurztext aus dem Feed groß. Er schließt sich nach 90 Sekunden von selbst. Ganze Artikel lädt die Karte nicht.
-- **Bezahlartikel** tragen das Schild der Zeitung, wenn es im Titel in eckigen Klammern steht, z. B. „GA+“.
+- **Bezahlartikel** tragen das Schild der Zeitung, wenn es im Titel in eckigen Klammern steht, z. B. „MT+“.
 
 ## Einbau
 

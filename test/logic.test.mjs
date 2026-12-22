@@ -21,9 +21,9 @@ test('Zeitangaben mit und ohne Doppelpunkt', () => {
 });
 
 test('Eintrag: Bezahlschild, Polizeikürzel, Vorspann und Ersatzbild', () => {
-  const a = readEntry({ title: '[GA+] Neues Bad', summary: 'Text', image: 'https://www.home-assistant.io/images/favicon-192x192-full.png', link: 'javascript:alert(1)' }, 'X');
-  assert.deepEqual([a.title, a.paid, a.image, a.link], ['Neues Bad', 'GA+', null, '']);
-  const b = readEntry({ title: 'POL-BN: POL-BN: Fahrradkontrollen an Schulen', summary: 'Musterstadt (ots) - Am Dienstag wurde ...' }, 'X');
+  const a = readEntry({ title: '[MT+] Neues Bad', summary: 'Text', image: 'https://www.home-assistant.io/images/favicon-192x192-full.png', link: 'javascript:alert(1)' }, 'X');
+  assert.deepEqual([a.title, a.paid, a.image, a.link], ['Neues Bad', 'MT+', null, '']);
+  const b = readEntry({ title: 'POL-XY: POL-XY: Fahrradkontrollen an Schulen', summary: 'Musterstadt (ots) - Am Dienstag wurde ...' }, 'X');
   assert.deepEqual([b.title, b.text], ['Fahrradkontrollen an Schulen', 'Am Dienstag wurde …']);
   assert.equal(readEntry({ title: '' }, 'X'), null);
 });
@@ -35,8 +35,8 @@ test('Doppelte Meldungen, auch bei laufender Nummer', () => {
 });
 
 test('Für unterwegs: trifft Verkehr, nicht ähnlich klingende Wörter', () => {
-  for (const t of ['Kennedybrücke an Silvester zeitweise gesperrt', 'Ab Heiligabend fahren die Stadtbahnen nach Bad Honnef', 'Linie 66 fährt wieder', 'Stau auf der A565', 'Neuer S13-Haltepunkt „Vilich“', 'Römerstraße für den Busverkehr freigegeben']) assert.ok(isWay(it(t)), t);
-  for (const t of ['Galaball im Brückenforum', 'Unbekannter entwendet Geldbörse in Tannenbusch', 'Buschdorf feiert', 'Business-Frühstück', 'Staubsauger im Test', 'Zugabe für das Publikum']) assert.ok(!isWay(it(t)), t);
+  for (const t of ['Flussbrücke an Silvester zeitweise gesperrt', 'Ab Montag fahren die Stadtbahnen zur Messe', 'Linie 2 fährt wieder', 'Stau auf der A999', 'Neuer S9-Haltepunkt am Zoo', 'Hauptstraße für den Busverkehr freigegeben']) assert.ok(isWay(it(t)), t);
+  for (const t of ['Konzert im Brückenforum', 'Tipps für den Brückentag', 'Unbekannter entwendet Geldbörse in Rosenbusch', 'Buschdorf feiert', 'Business-Frühstück', 'Staubsauger im Test', 'Zugabe für das Publikum']) assert.ok(!isWay(it(t)), t);
   assert.ok(isWay(it('Fähre fällt aus'), ['Fähre']));
 });
 
@@ -59,8 +59,8 @@ test('Region: 8 Meldungen, davon höchstens 3 für unterwegs, Aufmacher mit Bild
 });
 
 test('Unterwegs: Sperrung steht vor neuerer Meldung ohne Behinderung', () => {
-  const r = region([it('Linie 66 fährt wieder bis Bad Honnef'), it('Kennedybrücke gesperrt', { t: now - 5 * 3600000 })], { now });
-  assert.equal(r.road[0].title, 'Kennedybrücke gesperrt');
+  const r = region([it('Linie 2 fährt wieder bis zur Messe'), it('Flussbrücke gesperrt', { t: now - 5 * 3600000 })], { now });
+  assert.equal(r.road[0].title, 'Flussbrücke gesperrt');
 });
 
 test('Region: Nähe schlägt etwas ältere Meldung, alte Verkehrsmeldung fällt heraus', () => {

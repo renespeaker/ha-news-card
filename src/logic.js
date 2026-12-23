@@ -39,6 +39,9 @@ export function when(s) {
   return Number.isFinite(t) ? t : null;
 }
 
+/** Manche Zeitung liefert Bilder mit 4000 Pixeln Breite; so groß zeigt sie kein Panel. */
+const slim = (u) => u && u.replace(/([?&]w=)\d{4,}(?=&|$)/, '$11000');
+
 const safeUrl = (u) => (typeof u === 'string' && /^https?:\/\//i.test(u) ? u : null);
 
 /** Ein Eintrag aus dem Attribut "entries" von Feedparser, vereinheitlicht. */
@@ -48,15 +51,18 @@ export function readEntry(e, source, order = 0) {
   const paid = /^\[([^\]]{1,6}\+)\]\s*/.exec(title);
   if (paid) title = title.slice(paid[0].length);
   title = title.replace(/^(?:[A-ZÄÖÜ]{2,7}(?:-[A-ZÄÖÜ]{1,5})?:\s*)+/, '');
+  // Google News hängt „ - Quelle“ an den Titel und wiederholt beides als Kurztext.
+  const google = /^https:\/\/news\.google\.com\//.test(e.link || '');
+  if (google) title = title.replace(/\s+-\s+(?:(?!\s-\s).)+$/, '');
   if (!title) return null;
-  const text = plain(e.summary || e.description).replace(/^[^()]{2,60}\(ots\)\s*-\s*/, '').replace(/\s*(?:\.\.\.|…)$/, ' …');
+  const text = google ? '' : plain(e.summary || e.description).replace(/^[^()]{2,60}\(ots\)\s*-\s*/, '').replace(/\s*(?:\.\.\.|…)$/, ' …');
   const image = safeUrl(e.image);
   return {
     title,
     text: text === title ? '' : text,
     paid: paid ? paid[1] : '',
     link: safeUrl(e.link) || '',
-    image: image && !/home-assistant\.io\/images\/favicon/.test(image) ? image : null,
+    image: image && !/home-assistant\.io\/images\/favicon/.test(image) ? slim(image) : null,
     t: when(e.published || e.updated || e.created),
     source,
     order,
@@ -75,11 +81,13 @@ export function similar(a, b) {
   return same >= 3 && same / Math.min(x.size, y.size) >= 0.6;
 }
 
-/** Doppelte entfernen; bei gleichen Meldungen bleibt die zuerst genannte. */
+/** Doppelte entfernen; bei gleichen Meldungen bleibt die zuerst genannte, außer nur die andere hat einen Kurztext. */
 export function unique(items) {
   const out = [];
   for (const i of items) {
-    if (!out.some((o) => (o.link && o.link === i.link) || similar(o.title, i.title))) out.push(i);
+    const at = out.findIndex((o) => (o.link && o.link === i.link) || similar(o.title, i.title));
+    if (at < 0) out.push(i);
+    else if (!out[at].text && i.text) out[at] = i;
   }
   return out;
 }

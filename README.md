@@ -35,6 +35,8 @@ Gleiches Aussehen wie die anderen Wall-Panel-Karten, siehe [docs/design-system.m
 | `region_title`, `national_title`, `world_title`, `way_title`, `title` | Überschriften |
 | `theme` | `light` (Standard), `dark` oder `auto` (folgt Home Assistant) |
 
+**Quellen ohne eigenen Feed** gehen über Google News, siehe zweites Beispiel in [examples/feeds.yaml](examples/feeds.yaml). Dort gibt es nur Überschriften, keinen Kurztext und kein Bild; die Karte nimmt den angehängten Quellennamen aus dem Titel.
+
 Die Bilder lädt der Browser direkt von der Seite der jeweiligen Zeitung.
 
 ## Entwickeln

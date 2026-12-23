@@ -112,3 +112,18 @@ test('Neu ist nur, was nach dem ersten Blick auf einen Feed dazukommt', () => {
   assert.deepEqual(remember(m2, [], now + 8 * 86400000).first, {});
   assert.ok(!isNew(remember('kaputt', [a], now), a, now));
 });
+
+test('Google News: Quelle aus dem Titel nehmen, wiederholten Kurztext weglassen', () => {
+  const g = (title) => readEntry({ title, link: 'https://news.google.com/rss/articles/abc?oc=5', summary: '<a href="https://news.google.com/x">Fest am Fluss</a>&nbsp;<font>Radio Musterstadt</font>' }, 'Radio');
+  assert.deepEqual([g('Fest am Fluss - Radio Musterstadt / Kreis').title, g('Fest am Fluss - Radio Musterstadt').text], ['Fest am Fluss', '']);
+  assert.equal(g('Schwert an Schule? - Polizei gibt Entwarnung - Radio Musterstadt').title, 'Schwert an Schule? - Polizei gibt Entwarnung');
+  assert.equal(readEntry({ title: 'A - B', link: 'https://zeitung.test/1' }, 'X').title, 'A - B');
+  const [one] = unique([it('Flussbrücke gesperrt'), it('Flussbrücke gesperrt', { text: 'Bis Montag', link: 'b' })]);
+  assert.equal(one.text, 'Bis Montag');
+});
+
+test('Riesige Bilder kleiner anfordern', () => {
+  const img = (image) => readEntry({ title: 'x', image }, 'X').image;
+  assert.equal(img('https://b.test/a.jpg?w=4000&q=75'), 'https://b.test/a.jpg?w=1000&q=75');
+  assert.equal(img('https://b.test/a.jpg?w=800'), 'https://b.test/a.jpg?w=800');
+});

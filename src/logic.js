@@ -166,8 +166,43 @@ export function collect(states, feeds, { hide = [], quiet = true } = {}) {
     }
     entries.forEach((e, i) => {
       const x = readEntry(e, name, i);
-      if (x && !(quiet && isHarsh(x)) && !has(hide, x.title)) items.push(x);
+      if (x && !(quiet && isHarsh(x)) && !has(hide, x.title)) items.push({ ...x, entity: f.entity });
     });
   }
   return { items, down };
 }
+
+const DAYS7 = 7 * 24 * HOUR;
+const idOf = (i) => i.link || i.title;
+
+/**
+ * Merkt sich, wann eine Meldung zum ersten Mal auf diesem Gerät ankam.
+ * mem: { feeds: [entity], first: { id: ms } }; negativ heißt „war beim ersten Blick auf den Feed schon da“.
+ * Gibt den neuen Stand zurück, oder denselben, wenn nichts dazukam.
+ */
+export function remember(mem, items, now) {
+  const old = mem && Array.isArray(mem.feeds) && mem.first && typeof mem.first === 'object' ? mem : { feeds: [], first: {} };
+  const here = new Set(items.map(idOf));
+  const first = {};
+  let changed = old !== mem;
+  for (const [id, t] of Object.entries(old.first)) {
+    if (here.has(id) || now - Math.abs(t) < DAYS7) first[id] = t;
+    else changed = true;
+  }
+  for (const i of items) {
+    const id = idOf(i);
+    if (id in first) continue;
+    // Bekanntes ohne Marke bekommt die Zeit negativ: So altert es, gilt aber nie als neu.
+    first[id] = old.feeds.includes(i.entity) ? now : -now;
+    changed = true;
+  }
+  const feeds = [...new Set([...old.feeds, ...items.map((i) => i.entity)])];
+  if (feeds.length !== old.feeds.length) changed = true;
+  return changed ? { feeds, first } : mem;
+}
+
+/** Neu auf diesem Gerät: seit höchstens einer Stunde. */
+export const isNew = (mem, i, now, since = now - HOUR) => {
+  const t = mem && mem.first ? mem.first[idOf(i)] : 0;
+  return t > 0 && t >= since && now - t < HOUR;
+};

@@ -14,6 +14,7 @@ Gleiches Aussehen wie die anderen Wall-Panel-Karten, siehe [docs/design-system.m
 - **Region:** ein Aufmacher mit Bild und eine Liste, zusammen mit „Für unterwegs“ acht Meldungen. Neues und Orte aus `near` stehen vorn, eine einzelne Quelle füllt höchstens die halbe Liste, solange andere etwas haben. Doppelte Meldungen erscheinen einmal.
 - **Deutschland und Welt:** je die oberste Meldung des Feeds.
 - **Antippen** öffnet den Kurztext aus dem Feed groß. Er schließt sich nach 90 Sekunden von selbst. Ganze Artikel lädt die Karte nicht.
+- **Aktuell bleiben:** Beim Öffnen und danach alle zehn Minuten, solange die Karte zu sehen ist, holt sie die Feeds von selbst. Der Knopf neben der Uhr zeigt den Stand; Antippen sucht sofort und meldet, ob etwas Neues dabei war. Neue Meldungen tragen eine Stunde lang die Marke „Neu“ (gemerkt je Gerät).
 - **Bezahlartikel** tragen das Schild der Zeitung, wenn es im Titel in eckigen Klammern steht, z. B. „MT+“.
 
 ## Einbau
@@ -30,6 +31,7 @@ Gleiches Aussehen wie die anderen Wall-Panel-Karten, siehe [docs/design-system.m
 | `way_words` | Zusätzliche Wörter im Titel, die zu „Für unterwegs“ gehören |
 | `hide` | Meldungen mit diesen Wörtern im Titel weglassen |
 | `quiet` | `true` (Standard) lässt Meldungen über Mord, Sexualverbrechen und Ähnliches weg, weil Kinder mitlesen. `false` zeigt alles |
+| `refresh` | Minuten zwischen zwei automatischen Abrufen, solange die Karte zu sehen ist: Standard `10`, mindestens 5, `0` schaltet es ab |
 | `region_title`, `national_title`, `world_title`, `way_title`, `title` | Überschriften |
 | `theme` | `light` (Standard), `dark` oder `auto` (folgt Home Assistant) |
 

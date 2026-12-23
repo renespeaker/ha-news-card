@@ -6,6 +6,7 @@ icon: mdi:newspaper-variant-outline
 cards:
   - type: custom:ha-news-card
     theme: auto
+    refresh: 10                      # Minuten; holt neue Meldungen, solange die Karte zu sehen ist
     region_title: Musterstadt
     near: [Lindenau]                 # Orte in der Nähe rücken nach vorn
     region:                          # 8 Meldungen, davon bis zu 3 „Für unterwegs“

@@ -35,7 +35,7 @@ for (const [file, dark, click] of shots) {
     document.getElementById('w').appendChild(el);
     // Zuerst ohne die jüngste Meldung zeigen, der Abruf bringt sie: So entsteht die Marke „Neu“.
     const before = JSON.parse(JSON.stringify(states));
-    const id = [].concat(config.region).at(-1);
+    const id = [].concat(config.region).at(1);
     const s = before[id.entity || id];
     if (s) s.attributes.entries.shift();
     const hass = (st) => ({ states: st, themes: { darkMode: dark }, callService: async (...a) => { (window.calls ||= []).push(a); await new Promise((r) => setTimeout(r, 200)); if (window.fail) throw new Error('aus'); el.hass = hass(states); } });

@@ -9,3 +9,14 @@ sensor:
     show_topn: 12
     scan_interval: { minutes: 15 }
     inclusions: [title, link, summary, image, published]
+
+  # Quelle ohne eigenen Feed über Google News; match lässt nur Meldungen mit Ortsbezug durch.
+  - platform: feedparser
+    name: News Radio
+    feed_url: https://news.google.com/rss/search?q=site:example.com%20when:2d&hl=de&gl=DE&ceid=DE:de
+    date_format: '%Y-%m-%dT%H:%M:%S%z'
+    local_time: true
+    show_topn: 20
+    scan_interval: { minutes: 15 }
+    inclusions: [title, link, summary, published]
+    match: 'Musterstadt|Lindenau'

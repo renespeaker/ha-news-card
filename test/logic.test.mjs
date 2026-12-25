@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { plain, when, readEntry, similar, unique, isWay, isHarsh, region, top, ago, readFeeds, collect, remember, isNew } from '../src/logic.js';
+import { plain, when, readEntry, similar, unique, isWay, isHarsh, region, top, ago, readFeeds, collect, remember, isNew, readLive, liveUrl } from '../src/logic.js';
 import { STATES, NOW } from './fixture.mjs';
 
 const now = NOW.getTime();
@@ -126,4 +126,16 @@ test('Riesige Bilder kleiner anfordern', () => {
   const img = (image) => readEntry({ title: 'x', image }, 'X').image;
   assert.equal(img('https://b.test/a.jpg?w=4000&q=75'), 'https://b.test/a.jpg?w=1000&q=75');
   assert.equal(img('https://b.test/a.jpg?w=800'), 'https://b.test/a.jpg?w=800');
+});
+
+test('Livesender: Kanal oder Video, Unsinn wird abgelehnt', () => {
+  const channel = `UC${'a'.repeat(22)}`;
+  assert.deepEqual(readLive(undefined), []);
+  const [a, b] = readLive([{ name: 'Sender', channel }, { name: 'Fest', video: 'abcdefghijk' }]);
+  const u = new URL(liveUrl(a, 'http://ha.test:8123'));
+  assert.equal(u.pathname, '/embed/live_stream');
+  assert.deepEqual(['channel', 'mute', 'autoplay', 'origin'].map((k) => u.searchParams.get(k)), [channel, '1', '1', 'http://ha.test:8123']);
+  assert.equal(new URL(liveUrl(b, 'x')).pathname, '/embed/abcdefghijk');
+  assert.throws(() => readLive([{ name: 'X', channel: 'https://youtube.com/@x' }]), /channel/);
+  assert.throws(() => readLive([{ channel }]), /name/);
 });

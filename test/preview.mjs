@@ -13,6 +13,7 @@ const shots = [
   [`${dir}/vorschau.png`, false, null],
   [`${dir}/vorschau-dunkel.png`, true, null],
   [`${dir}/vorschau-meldung.png`, false, '.lead'],
+  [`${dir}/vorschau-live.png`, false, '[data-tv="0"]'],
 ];
 const art = (a, b) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 430 262" preserveAspectRatio="xMidYMid slice"><rect width="430" height="262" fill="#${b}"/><circle cx="330" cy="70" r="30" fill="#fff" opacity=".7"/><path d="M0 190 110 110l80 60 90-80 150 110v62H0z" fill="#${a}" opacity=".55"/><path d="M0 225q110-50 215-15t215-10v62H0z" fill="#${a}"/></svg>`;
 const browser = await chromium.launch();
@@ -25,6 +26,7 @@ for (const [file, dark, click] of shots) {
     const [a, b] = new URL(r.request().url()).pathname.slice(1, -4).split('-');
     return r.fulfill({ contentType: 'image/svg+xml', body: art(a, b) });
   });
+  await page.route('https://www.youtube.com/**', (r) => r.fulfill({ contentType: 'text/html', body: `<body style="margin:0">${art('3E5C76', 'C9D6DF')}` }));
   await page.route('https://karte.test/', (r) => r.fulfill({ contentType: 'text/html', body: '<!doctype html><body style="margin:0"><div id="w" style="width:1280px;height:1024px"></div>' }));
   await page.goto('https://karte.test/'); // eigene Adresse, sonst gibt es kein localStorage
   await page.addScriptTag({ content: card });

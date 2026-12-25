@@ -214,3 +214,20 @@ export const isNew = (mem, i, now, since = now - HOUR) => {
   const t = mem && mem.first ? mem.first[idOf(i)] : 0;
   return t > 0 && t >= since && now - t < HOUR;
 };
+
+/** Livesender: YouTube-Kanal (zeigt, was dort gerade live läuft) oder ein festes Video. */
+export function readLive(list) {
+  if (list === undefined || list === null) return [];
+  return [].concat(list).map((s) => {
+    const { name, channel, video } = s || {};
+    const ok = name && (video ? /^[\w-]{11}$/.test(video) : /^UC[\w-]{22}$/.test(channel || ''));
+    if (!ok) throw new Error('ha-news-card: Unter "live" braucht jeder Sender "name" und "channel" (YouTube-Kanal-ID, UC…) oder "video" (YouTube-Video-ID)');
+    return { name: String(name), channel, video };
+  });
+}
+
+export function liveUrl(s, origin) {
+  const q = new URLSearchParams({ autoplay: 1, mute: 1, playsinline: 1, rel: 0, hl: 'de', enablejsapi: 1, origin });
+  if (!s.video) q.set('channel', s.channel);
+  return `https://www.youtube.com/embed/${s.video || 'live_stream'}?${q}`;
+}

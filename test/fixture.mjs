@@ -25,4 +25,5 @@ export const CONFIG = {
   theme: 'auto', region_title: 'Musterstadt', near: ['Lindenau'],
   region: [{ entity: 'sensor.news_zeitung', name: 'Tageblatt' }, { entity: 'sensor.news_stadt', name: 'Stadt Musterstadt' }],
   national: 'sensor.news_deutschland', world: 'sensor.news_welt',
+  live: [{ name: 'Sender 1', channel: 'UCaaaaaaaaaaaaaaaaaaaaaa' }, { name: 'Sender 2', channel: 'UCbbbbbbbbbbbbbbbbbbbbbb' }],
 };

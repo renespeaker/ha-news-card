@@ -4,7 +4,7 @@ Eine Seite für Home Assistant, gebaut für ein Wall Panel (1280 × 1024, quer):
 
 ![Nachrichten mit Beispieldaten, hell](docs/vorschau.png)
 
-[Dunkel](docs/vorschau-dunkel.png), [geöffnete Meldung](docs/vorschau-meldung.png). *Alle Meldungen sind ausgedacht.*
+[Dunkel](docs/vorschau-dunkel.png), [geöffnete Meldung](docs/vorschau-meldung.png), [Livestream neben den Meldungen](docs/vorschau-live.png). *Alle Meldungen sind ausgedacht.*
 
 Gleiches Aussehen wie die anderen Wall-Panel-Karten, siehe [docs/design-system.md](docs/design-system.md).
 
@@ -15,6 +15,7 @@ Gleiches Aussehen wie die anderen Wall-Panel-Karten, siehe [docs/design-system.m
 - **Deutschland und Welt:** je die oberste Meldung des Feeds.
 - **Antippen** öffnet den Kurztext aus dem Feed groß. Er schließt sich nach 90 Sekunden von selbst. Ganze Artikel lädt die Karte nicht.
 - **Aktuell bleiben:** Beim Öffnen und danach alle zehn Minuten, solange die Karte zu sehen ist, holt sie die Feeds von selbst. Der Knopf neben der Uhr zeigt den Stand; Antippen sucht sofort und meldet, ob etwas Neues dabei war. Neue Meldungen tragen eine Stunde lang die Marke „Neu“ (gemerkt je Gerät).
+- **Livestream nebenher:** Ein Knopf je Sender startet dessen YouTube-Livestream links neben den Meldungen, zuerst ohne Ton. Noch einmal antippen beendet ihn, ebenso der Wechsel der Ansicht oder die Zeit aus `live_minutes`.
 - **Bezahlartikel** tragen das Schild der Zeitung, wenn es im Titel in eckigen Klammern steht, z. B. „MT+“.
 
 ## Einbau
@@ -32,12 +33,14 @@ Gleiches Aussehen wie die anderen Wall-Panel-Karten, siehe [docs/design-system.m
 | `hide` | Meldungen mit diesen Wörtern im Titel weglassen |
 | `quiet` | `true` (Standard) lässt Meldungen über Mord, Sexualverbrechen und Ähnliches weg, weil Kinder mitlesen. `false` zeigt alles |
 | `refresh` | Minuten zwischen zwei automatischen Abrufen, solange die Karte zu sehen ist: Standard `10`, mindestens 5, `0` schaltet es ab |
+| `live` | Livesender, je `name` und `channel` (YouTube-Kanal-ID, beginnt mit `UC`; zeigt, was dort gerade live läuft) oder `video` (feste YouTube-Video-ID) |
+| `live_minutes` | Nach so vielen Minuten endet der Livestream von selbst: Standard `120`, `0` = nie |
 | `region_title`, `national_title`, `world_title`, `way_title`, `title` | Überschriften |
 | `theme` | `light` (Standard), `dark` oder `auto` (folgt Home Assistant) |
 
 **Quellen ohne eigenen Feed** gehen über Google News, siehe zweites Beispiel in [examples/feeds.yaml](examples/feeds.yaml). Dort gibt es nur Überschriften, keinen Kurztext und kein Bild; die Karte nimmt den angehängten Quellennamen aus dem Titel.
 
-Die Bilder lädt der Browser direkt von der Seite der jeweiligen Zeitung.
+Die Bilder lädt der Browser direkt von der Seite der jeweiligen Zeitung. Der Livestream kommt von YouTube; vor dem Antippen wird dort nichts geladen.
 
 ## Entwickeln
 

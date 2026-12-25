@@ -217,13 +217,31 @@ const isNew = (mem, i, now, since = now - HOUR) => {
   return t > 0 && t >= since && now - t < HOUR;
 };
 
+/** Livesender: YouTube-Kanal (zeigt, was dort gerade live läuft) oder ein festes Video. */
+function readLive(list) {
+  if (list === undefined || list === null) return [];
+  return [].concat(list).map((s) => {
+    const { name, channel, video } = s || {};
+    const ok = name && (video ? /^[\w-]{11}$/.test(video) : /^UC[\w-]{22}$/.test(channel || ''));
+    if (!ok) throw new Error('ha-news-card: Unter "live" braucht jeder Sender "name" und "channel" (YouTube-Kanal-ID, UC…) oder "video" (YouTube-Video-ID)');
+    return { name: String(name), channel, video };
+  });
+}
 
-const VERSION = '0.2.1';
+function liveUrl(s, origin) {
+  const q = new URLSearchParams({ autoplay: 1, mute: 1, playsinline: 1, rel: 0, hl: 'de', enablejsapi: 1, origin });
+  if (!s.video) q.set('channel', s.channel);
+  return `https://www.youtube.com/embed/${s.video || 'live_stream'}?${q}`;
+}
+
+
+const VERSION = '0.3.0';
 const DESIGN_W = 1280;
 const DESIGN_H = 1024;
 const CLOSE_AFTER = 90000; // Meldung schließt sich von selbst, das Panel hängt im Flur
 
 const STORE = 'ha-news-card';
+const YT = 'https://www.youtube.com';
 const NOTE_FOR = 8000; // so lange steht „Nichts Neues“ im Knopf
 let checked = 0; // letzter gelungener Abruf; gilt für alle Karten der Seite, auch nach dem Wechsel der Ansicht
 
@@ -232,6 +250,9 @@ const P = {
   news: '<path d="M4 5h13v13a2 2 0 0 0 2 2H6a2 2 0 0 1-2-2z"/><path d="M17 9h3v9a2 2 0 0 1-2 2"/><path d="M7.5 9h6M7.5 12.5h6M7.5 16h4"/>',
   way: '<path d="M8 3 5 21M16 3l3 18M12 4v3M12 11v3M12 18v3"/>',
   photo: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.6"/><path d="m4 17 5-4 3 2.5 4-4.5 4 4"/>',
+  live: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="m8 2.5 4 4 4-4M10.5 11v5l4-2.5z"/>',
+  loud: '<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/>',
+  mute: '<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM16 9.5l5 5M21 9.5l-5 5"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
 };
 const ic = (name) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${P[name]}</svg>`;
@@ -244,6 +265,7 @@ const STYLE = `
 *{box-sizing:border-box;margin:0}
 .stage{position:absolute;left:0;top:0;width:${DESIGN_W}px;height:${DESIGN_H}px;transform-origin:0 0;padding:16px;display:grid;gap:12px;
   grid-template-columns:978px 258px;grid-template-rows:96px 272px 600px;background:var(--bg);color:var(--text);font-size:15px;line-height:1.35}
+.flat{display:contents}
 .stage.noway{grid-template-rows:96px 884px}
 .c{background:var(--card);border-radius:12px;padding:18px 20px;display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
 svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
@@ -261,6 +283,8 @@ button:focus-visible{outline:3px solid var(--text);outline-offset:2px}
 .again.on svg{animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.again.on svg{animation:none;opacity:.5}}
+.tv{height:46px;padding:0 16px 0 12px;border:1px solid var(--border);border-radius:10px;font-size:15px;font-weight:600;display:flex;align-items:center;gap:9px;flex:none}
+.tv.on{background:var(--text);border-color:var(--text);color:var(--card)}
 .head .clock{text-align:right;flex:none;line-height:1.3}
 .head .clock b{font-size:34px;font-weight:700;display:block;line-height:1}
 .head .clock span{font-size:13px;color:var(--muted)}
@@ -286,6 +310,15 @@ h3 i svg{width:17px;height:17px;stroke-width:2.2}
 .lead .ph{height:262px}.noway .lead .ph{height:430px}
 .lead .h{font-size:26px;line-height:1.2;margin-top:16px;--n:4}.lead .p{font-size:16px;margin-top:10px;--n:3}
 .noway .lead .p{--n:7}
+.reg.live{grid-template-columns:560px minmax(0,1fr);gap:24px}
+.watch{display:flex;flex-direction:column;min-width:0;min-height:0}
+.slot{height:315px;border-radius:10px;background:#000;flex:none}
+.bar{display:flex;gap:10px;margin:10px 0 14px;flex:none}
+.live .lead .h{font-size:22px;margin-top:0;--n:2}.live .lead .p{margin-top:6px;--n:1}
+.live .lead{flex:1;min-height:0;width:100%}
+.noway .live .lead .h{font-size:28px;--n:4}.noway .live .lead .p{margin-top:10px;--n:7}
+.live .n .h{font-size:17px;--n:3}.live .n .p{display:none}
+.player{position:absolute;border:0;border-radius:10px;background:#000}
 .list{display:grid;grid-auto-rows:minmax(0,1fr);min-height:0}
 .n{display:flex;flex-direction:column;padding:10px 0;border-top:1px solid var(--line);width:100%}
 .n:first-child{border:0;padding-top:0}
@@ -309,7 +342,7 @@ h3 i svg{width:17px;height:17px;stroke-width:2.2}
 
 class HaNewsCard extends HTMLElement {
   setConfig(config) {
-    const c = { theme: 'light', title: 'Nachrichten', region_title: 'Region', national_title: 'Deutschland', world_title: 'Welt', way_title: 'Für unterwegs', near: [], way_words: [], hide: [], quiet: true, refresh: 10, ...(config || {}) };
+    const c = { theme: 'light', title: 'Nachrichten', region_title: 'Region', national_title: 'Deutschland', world_title: 'Welt', way_title: 'Für unterwegs', near: [], way_words: [], hide: [], quiet: true, refresh: 10, live_minutes: 120, ...(config || {}) };
     this._region = readFeeds(c.region, 'region');
     this._side = [
       { title: c.national_title, feeds: readFeeds(c.national, 'national') },
@@ -319,6 +352,11 @@ class HaNewsCard extends HTMLElement {
     const every = Number(c.refresh);
     if (!(every >= 0)) throw new Error('ha-news-card: "refresh" ist eine Zahl in Minuten, 0 schaltet das automatische Abrufen ab');
     this._every = every ? Math.max(5, every) * 60000 : 0;
+    this._channels = readLive(c.live);
+    const stop = Number(c.live_minutes);
+    if (!(stop >= 0)) throw new Error('ha-news-card: "live_minutes" ist eine Zahl in Minuten, 0 lässt den Livestream ohne Ende laufen');
+    this._liveFor = stop * 60000;
+    this._watchLive(null);
     this._config = c;
     this._broken = this._broken || new Set();
     this._seen = null;
@@ -356,6 +394,8 @@ class HaNewsCard extends HTMLElement {
     clearInterval(this._tick);
     this._tick = setInterval(() => this._onTick(), 1000);
     if (this._root && !this._ro) this._watch();
+    this._heard = this._heard || ((ev) => this._hear(ev));
+    window.addEventListener('message', this._heard);
     this._queue();
   }
 
@@ -363,6 +403,57 @@ class HaNewsCard extends HTMLElement {
     clearInterval(this._tick);
     if (this._ro) this._ro.disconnect();
     this._ro = null;
+    window.removeEventListener('message', this._heard);
+    this._watchLive(null); // beim Wechsel der Ansicht soll nichts im Hintergrund weiterlaufen
+  }
+
+  /** Livestream starten (Nummer des Senders) oder mit null beenden. Startet stumm, sonst blockt der Browser. */
+  _watchLive(n) {
+    if (this._player) this._player.remove();
+    this._player = null;
+    this._live = n;
+    this._muted = true;
+    if (n !== null) {
+      const f = document.createElement('iframe');
+      f.className = 'player';
+      f.title = `${this._channels[n].name} live`;
+      f.allow = 'autoplay; encrypted-media; fullscreen; picture-in-picture';
+      f.allowFullscreen = true;
+      // Home Assistant verbietet den Referrer, ohne ihn zeigt YouTube nur „Fehler 153“.
+      f.referrerPolicy = 'strict-origin-when-cross-origin';
+      f.addEventListener('load', () => this._tell({ event: 'listening', id: 1, channel: 'widget' }));
+      f.src = liveUrl(this._channels[n], location.origin);
+      this._player = f;
+      this._liveEnd = this._liveFor ? this._now().getTime() + this._liveFor : Infinity;
+    }
+    this._queue();
+  }
+
+  _tell(msg) {
+    if (this._player && this._player.contentWindow) this._player.contentWindow.postMessage(JSON.stringify(msg), YT);
+  }
+
+  /** YouTube meldet, ob der Ton an ist, auch wenn er im Player selbst umgeschaltet wurde. */
+  _hear(ev) {
+    if (!this._player || ev.origin !== YT || ev.source !== this._player.contentWindow) return;
+    let info;
+    try {
+      info = JSON.parse(ev.data).info;
+    } catch (e) {
+      return;
+    }
+    if (!info || typeof info.muted !== 'boolean' || info.muted === this._muted) return;
+    this._muted = info.muted;
+    this._queue();
+  }
+
+  /** Der Player hängt neben dem neu gezeichneten Teil, sonst würde er jede Minute neu laden. */
+  _place() {
+    const slot = this._body.querySelector('.slot');
+    const f = this._player;
+    if (!f || !slot) return;
+    f.style.cssText = `left:${slot.offsetLeft}px;top:${slot.offsetTop}px;width:${slot.offsetWidth}px;height:${slot.offsetHeight}px`;
+    if (!f.isConnected) this._stage.insertBefore(f, this._over);
   }
 
   _watch() {
@@ -374,9 +465,11 @@ class HaNewsCard extends HTMLElement {
   _build() {
     if (!this.shadowRoot) this.attachShadow({ mode: 'open' });
     this.style.height = String(this._config.height || 'calc(100vh - var(--header-height, 56px))');
-    this.shadowRoot.innerHTML = `<style>${STYLE}</style><div class="stage" id="stage" lang="de"></div>`;
+    this.shadowRoot.innerHTML = `<style>${STYLE}</style><div class="stage" id="stage" lang="de"><div id="body" class="flat"></div><div id="over" class="flat"></div></div>`;
     this._root = this.shadowRoot;
     this._stage = this._root.getElementById('stage');
+    this._body = this._root.getElementById('body');
+    this._over = this._root.getElementById('over');
     this._root.addEventListener('click', (ev) => this._onClick(ev));
     this._root.addEventListener('keydown', (ev) => ev.key === 'Escape' && this._show(null));
     // Fehler beim Bild steigen nicht auf, deshalb in der Fangphase lauschen.
@@ -414,6 +507,7 @@ class HaNewsCard extends HTMLElement {
     if (!this._root) return;
     const now = this._now().getTime();
     if (this._open && now > this._until) this._show(null);
+    if (this._player && now > this._liveEnd) this._watchLive(null);
     if (this._note) this._status();
     this._auto();
     const minute = Math.floor(now / 60000);
@@ -498,6 +592,18 @@ class HaNewsCard extends HTMLElement {
       this._check(true);
       return;
     }
+    const tv = path.find((n) => n.dataset && n.dataset.tv !== undefined);
+    if (tv) {
+      const n = Number(tv.dataset.tv);
+      this._watchLive(n === this._live ? null : n);
+      return;
+    }
+    if (path.some((n) => n.id === 'sound')) {
+      this._muted = !this._muted;
+      this._tell({ event: 'command', func: this._muted ? 'mute' : 'unMute', args: [] });
+      this._queue();
+      return;
+    }
     const b = path.find((n) => n.dataset && n.dataset.i !== undefined);
     if (b) {
       this._show(this._items[Number(b.dataset.i)] || null);
@@ -554,26 +660,31 @@ class HaNewsCard extends HTMLElement {
     this._shown = [...r.road, r.lead, ...r.list, ...side.map((s) => s.item)].filter(Boolean);
     const empty = (names) => `<div class="empty">${names.length ? `Kein Empfang von ${esc([...new Set(names)].join(', '))}. Gibt es den Sensor in Home Assistant?` : 'Gerade keine Meldungen.'}</div>`;
     const way = r.road.length ? `<section class="c"><h3><i>${ic('way')}</i>${esc(c.way_title)}</h3><div class="way">${r.road.map((i) => this._item(i, 'w', '', now)).join('')}</div></section>` : '';
-    const main = r.lead
+    const live = this._player ? `<div class="reg live"><div class="watch"><div class="slot"></div><div class="bar"><button class="tv" id="sound">${ic(this._muted ? 'mute' : 'loud')}${this._muted ? 'Ton einschalten' : 'Ton ausschalten'}</button><button class="tv" data-tv="${this._live}">${ic('close')}Beenden</button></div>${r.lead ? this._item(r.lead, 'lead', '', now) : empty(reg.down)}</div><div class="list">${r.list.map((i) => this._item(i, 'n', '', now)).join('')}</div></div>` : '';
+    const main = live || (r.lead
       ? `<div class="reg">${this._item(r.lead, 'lead', this._photo(r.lead, true), now)}<div class="list">${r.list.map((i) => this._item(i, 'n', '', now)).join('')}</div></div>`
-      : empty(reg.down);
+      : empty(reg.down));
     const right = side.map((s) => `<section class="c"><h3>${esc(s.title)}</h3>${s.item ? this._item(s.item, '', this._photo(s.item, false), now) : empty(s.down)}</section>`).join('');
     const o = this._open;
     const sheet = o ? `<div class="veil"><div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-label="${esc(o.title)}">${this._photo(o, false)}<h2>${esc(o.title)}</h2>${o.text ? `<p>${esc(o.text)}</p>` : ''}<div class="f">${this._src(o, now)}<button class="x" id="close">${ic('close')}Schließen</button></div></div></div>` : '';
 
     const html = `
 <header class="c head"><div class="ico">${ic('news')}</div><div class="t"><b>${esc(c.title)}</b><span>${esc(line)}</span></div>
+${this._channels.map((s, n) => `<button class="tv${n === this._live ? ' on' : ''}" data-tv="${n}" aria-pressed="${n === this._live}" title="${esc(s.name)} live ${n === this._live ? 'beenden' : 'ansehen'}">${ic('live')}${esc(s.name)}</button>`).join('')}
 <button class="again" id="again" title="Jetzt nach neuen Meldungen suchen">${ic('again')}<span class="num"></span></button>
 <div class="clock"><b class="num">${two(d.getHours())}:${two(d.getMinutes())}</b><span>${esc(d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' }))}</span></div></header>
 ${way}<section class="c"><h3>${esc(c.region_title)}</h3>${main}</section>
-<div class="side">${right}</div>${sheet}`;
-    if (html === this._html) {
-      this._status();
-      return;
+<div class="side">${right}</div>`;
+    if (html !== this._html) {
+      this._html = html;
+      this._stage.className = `stage${way ? '' : ' noway'}`;
+      this._body.innerHTML = html;
     }
-    this._html = html;
-    this._stage.className = `stage${way ? '' : ' noway'}`;
-    this._stage.innerHTML = html;
+    if (sheet !== this._sheet) {
+      this._sheet = sheet;
+      this._over.innerHTML = sheet;
+    }
+    this._place();
     this._status();
     this._fit();
     if (o && this._focused !== o) this._root.getElementById('close').focus({ preventScroll: true });

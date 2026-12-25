@@ -14,6 +14,12 @@ cards:
         name: Tageblatt
       - entity: sensor.news_stadt
         name: Stadt Musterstadt
+    live:                            # Livestreams, Knöpfe oben; laufen neben den Meldungen
+      - name: Euronews
+        channel: UCACdxU3VrJIJc7ujxtHWs1w   # YouTube-Kanal-ID, nicht der Name
+      - name: WELT
+        channel: UCZMsvbAhhRblVGXmEXW8TSA
+    live_minutes: 120                # danach endet der Stream von selbst, 0 = nie
     national:                        # eine Top-Meldung
       - entity: sensor.news_deutschland
         name: Tagesschau

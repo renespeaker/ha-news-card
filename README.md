@@ -4,6 +4,8 @@ Eine Seite für Home Assistant, gebaut für ein Wall Panel (1280 × 1024, quer):
 
 ![Nachrichten mit Beispieldaten, hell](docs/vorschau.png)
 
+![Eilband mit geöffneter Meldung, ausgedachtes Beispiel](docs/vorschau-eilband.png)
+
 [Morgens](docs/vorschau-morgen.png), [dunkel](docs/vorschau-dunkel.png), [geöffnete Meldung](docs/vorschau-meldung.png), [Livestream neben den Meldungen](docs/vorschau-live.png). *Alle Meldungen sind ausgedacht.*
 
 Gleiches Aussehen wie die anderen Wall-Panel-Karten, siehe [docs/design-system.md](docs/design-system.md).
@@ -17,6 +19,7 @@ Gleiches Aussehen wie die anderen Wall-Panel-Karten, siehe [docs/design-system.m
 - **Antippen** öffnet den Kurztext aus dem Feed groß, mit QR-Code zum Weiterlesen am Handy. Das Fenster schließt sich nach 90 Sekunden von selbst. Ganze Artikel lädt die Karte nicht.
 - **Aktuell bleiben:** Beim Öffnen und danach alle zehn Minuten, solange die Karte zu sehen ist, holt sie die Feeds von selbst. Der Knopf neben der Uhr zeigt den Stand; Antippen sucht sofort und meldet, ob etwas Neues dabei war. Neue Meldungen tragen eine Stunde lang die Marke „Neu“ (gemerkt je Gerät).
 - **Livestream nebenher:** Ein Knopf je Sender startet dessen YouTube-Livestream links neben den Meldungen, zuerst ohne Ton. Noch einmal antippen beendet ihn, ebenso der Wechsel der Ansicht oder die Zeit aus `live_minutes`.
+- **Eilband:** Bei einer Eilmeldung der Tagesschau oder einer schweren oder extremen NINA-Warnung liegt oben ein rotes Band, egal welche Ansicht offen ist. Antippen zeigt den Text mit Verhaltenshinweisen und QR-Code, „Gelesen“ blendet die Meldung zwölf Stunden aus. Leichtere Warnungen und Entwarnungen lösen es nicht aus. Es erscheint auf Bildschirmen ab 1000 Pixel Breite.
 - **Bezahlartikel** tragen das Schild der Zeitung, wenn es im Titel in eckigen Klammern steht, z. B. „MT+“. Sie rutschen in der Reihenfolge nach hinten.
 
 ## Einbau
@@ -43,7 +46,10 @@ Gleiches Aussehen wie die anderen Wall-Panel-Karten, siehe [docs/design-system.m
 | `live` | Livesender, je `name` und `channel` (YouTube-Kanal-ID, beginnt mit `UC`; zeigt, was dort gerade live läuft) oder `video` (feste YouTube-Video-ID) |
 | `live_minutes` | Nach so vielen Minuten endet der Livestream von selbst: Standard `120`, `0` = nie |
 | `region_title`, `national_title`, `world_title`, `way_title`, `morning_title`, `title` | Überschriften |
+| `alert` | `false` schaltet das Eilband auf diesem Gerät ab. Gilt, sobald die Karte dort einmal zu sehen war |
 | `theme` | `light` (Standard), `dark` oder `auto` (folgt Home Assistant) |
+
+**Eilband einrichten:** NINA-Warnungen findet es selbst, sobald die [NINA-Integration](https://www.home-assistant.io/integrations/nina/) eingerichtet ist. Für Eilmeldungen den Sensor `News Eilmeldung` aus [examples/feeds.yaml](examples/feeds.yaml) anlegen oder die HACS-Integration [Eilwacht](https://github.com/eilwacht/integration) nehmen. Die Adresse der Tagesschau dahinter ist nicht offiziell dokumentiert und kann sich ändern. Zum Ausprobieren `?eilband-test` an die Adresse des Dashboards hängen.
 
 **Quellen ohne eigenen Feed** gehen über Google News, siehe zweites Beispiel in [examples/feeds.yaml](examples/feeds.yaml). Dort gibt es nur Überschriften, keinen Kurztext und kein Bild; die Karte nimmt den angehängten Quellennamen aus dem Titel.
 

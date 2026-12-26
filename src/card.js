@@ -14,8 +14,9 @@ import {
   remember,
   isNew,
 } from './logic.js';
+import { ALERT_OFF, startAlert } from './alert.js';
 
-const VERSION = '0.4.0';
+const VERSION = '0.5.0';
 const DESIGN_W = 1280;
 const DESIGN_H = 1024;
 const CLOSE_AFTER = 90000; // Meldung schließt sich von selbst, das Panel hängt im Flur
@@ -164,6 +165,7 @@ h3 .dots{margin-left:auto;display:flex;gap:5px}
 class HaNewsCard extends HTMLElement {
   setConfig(config) {
     const c = { theme: 'light', title: 'Nachrichten', region_title: 'Region', national_title: 'Deutschland', world_title: 'Welt', way_title: 'Für unterwegs', near: [], way_words: [], hide: [], quiet: true, refresh: 10, live_minutes: 120, sound: true, rotate: 25, way_hours: 24, far: [], morning: '06:00-09:00', morning_title: 'Das Wichtigste', brief_title: 'Tagesschau in 100 Sekunden', brief_button: '100 Sekunden', ...(config || {}) };
+    this._alert = c.alert !== false;
     this._region = readFeeds(c.region, 'region');
     this._side = [
       { title: c.national_title, feeds: readFeeds(c.national, 'national') },
@@ -225,6 +227,11 @@ class HaNewsCard extends HTMLElement {
     clearInterval(this._tick);
     this._tick = setInterval(() => this._onTick(), 1000);
     if (this._root && !this._ro) this._watch();
+    // Das Eilband läuft ohne die Karte weiter, deshalb merkt sich das Gerät, ob es aus sein soll.
+    try {
+      if (this._alert) localStorage.removeItem(ALERT_OFF);
+      else localStorage.setItem(ALERT_OFF, '1');
+    } catch (e) { /* kein Speicher: dann bleibt das Band an */ }
     this._heard = this._heard || ((ev) => this._hear(ev));
     window.addEventListener('message', this._heard);
     this._queue();
@@ -620,4 +627,5 @@ if (!customElements.get('ha-news-card')) {
     description: 'Nachrichten für morgens: Meldungen für unterwegs, die Region mit Aufmacher und je eine Top-Meldung aus Deutschland und der Welt.',
   });
   console.info(`%c ha-news-card ${VERSION} `, 'background:#1E9E7A;color:#fff;border-radius:3px');
+  startAlert(window, qr);
 }

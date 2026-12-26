@@ -2518,8 +2518,282 @@ function liveUrl(s, origin, captions = false) {
   return `https://www.youtube.com/embed/${s.video || 'live_stream'}?${q}`;
 }
 
+// Eilband: rotes Band über dem ganzen Dashboard, egal welche Ansicht offen ist. Läuft neben der
+// Karte, sobald Home Assistant diese Datei geladen hat. Quellen: NINA-Integration und der Sensor
+// für Tagesschau-Eilmeldungen (examples/feeds.yaml) oder die Integration Eilwacht.
 
-const VERSION = '0.4.0';
+const ALERT_OFF = 'ha-news-card-eilband-aus'; // gesetzt durch „alert: false“ in der Karte
+const ALERT_READ = 'ha-news-card-gelesen';
+const ALERT_TEST = 'eilband-test'; // ?eilband-test an der Adresse zeigt ein Beispiel
+const NEWS_SENSOR = 'sensor.news_eilmeldung';
+const NEWS_FOR = 3 * HOUR; // älter ist keine Eilmeldung mehr, auch wenn sie noch auf der Seite steht
+const READ_FOR = 12 * HOUR; // so lange bleibt Weggetipptes weg, auch wenn die Warnung nur verlängert wird
+const MIN_WIDTH = 1000; // Handys bleiben ohne Band
+const TURN = 8000;
+const SHEET_FOR = 90000;
+const NO_STATE = ['unavailable', 'unknown', '', undefined, null];
+const RANK = { extreme: 4, severe: 3, moderate: 1, minor: 0 };
+
+const safeLink = (u) => (typeof u === 'string' && /^https?:\/\//i.test(u) ? u : null);
+const time = (v) => {
+  const t = Date.parse(v || '');
+  return Number.isFinite(t) ? t : null;
+};
+
+/** Alle aktiven Warnsensoren der NINA-Integration. */
+function ninaSensors(hass) {
+  const reg = hass.entities || {};
+  return Object.keys(hass.states).filter((id) => id.startsWith('binary_sensor.') && reg[id] && reg[id].platform === 'nina' && hass.states[id].state === 'on');
+}
+
+/**
+ * Eine NINA-Warnung als Meldung oder null, wenn sie kein Band wert ist.
+ * d kommt aus der Aktion nina.get_details oder, bei älterem Home Assistant, aus den Attributen.
+ * Fehlt die Schwere, wird gezeigt: lieber einmal zu viel als eine Warnung verschluckt.
+ */
+function readWarning(d, now) {
+  const title = plain(d && d.headline) || 'Amtliche Warnung';
+  const level = String((d && d.severity) || '').toLowerCase();
+  const rank = level in RANK ? RANK[level] : 2;
+  const end = time(d && d.expires);
+  if (rank < 2 || /entwarnung/i.test(title) || (end && end <= now)) return null;
+  return {
+    id: `nina|${level}|${d && d.headline ? title : (d && d.id) || title}`,
+    label: 'Amtliche Warnung',
+    title,
+    text: plain(d && d.description),
+    todo: plain(d && d.recommended_actions),
+    source: plain(d && d.sender) || 'NINA',
+    from: time(d && d.start),
+    end,
+    link: safeLink(d && d.web),
+    rank,
+  };
+}
+
+/** „Stand: 21.10.2026 11:25 Uhr“ in der Zeitzone des Geräts. */
+function readStand(s) {
+  const m = /(\d{1,2})\.(\d{1,2})\.(\d{4}),?\s+(\d{1,2}):(\d{2})/.exec(s || '');
+  return m ? new Date(+m[3], m[2] - 1, +m[1], +m[4], +m[5]).getTime() : null;
+}
+
+/** Laufende Eilmeldungen aus dem eigenen Sensor (breakingNews) oder aus Eilwacht (titles, urls). */
+function readBreaking(hass, now) {
+  const reg = hass.entities || {};
+  const own = hass.states[NEWS_SENSOR];
+  let list = [];
+  if (own && !NO_STATE.includes(own.state)) {
+    const raw = own.attributes && own.attributes.breakingNews;
+    list = Array.isArray(raw) ? raw : [];
+  } else {
+    const id = Object.keys(reg).find((e) => reg[e].platform === 'eilwacht' && reg[e].translation_key === 'breaking_active');
+    const s = id && hass.states[id];
+    if (s && s.state === 'on') {
+      const { titles, urls } = s.attributes;
+      list = (Array.isArray(titles) ? titles : []).map((headline, i) => ({ headline, url: urls && urls[i], seen: time(s.last_changed) }));
+    }
+  }
+  return list.map((n) => {
+    const title = plain(n && n.headline);
+    if (!title) return null;
+    const from = readStand(n.date) || n.seen || null;
+    if (from && now - from > NEWS_FOR) return null;
+    let link = null;
+    try { link = n.url ? safeLink(new URL(n.url, 'https://www.tagesschau.de/').href) : null; } catch (e) { /* ohne Link */ }
+    return { id: `news|${n.id || title}`, label: 'Eilmeldung', title, text: plain(n.text), todo: '', source: 'Tagesschau', from, end: null, link, rank: 3 };
+  }).filter(Boolean);
+}
+
+/** Was im Band steht: Schwerstes zuerst, Weggetipptes und Doppeltes nicht. */
+function pickAlerts(list, read, now) {
+  const seen = new Set();
+  return list.filter((a) => {
+    if (seen.has(a.id) || now - (read[a.id] || 0) < READ_FOR) return false;
+    seen.add(a.id);
+    return true;
+  }).sort((a, b) => b.rank - a.rank);
+}
+
+/** „21:05“, an einem anderen Tag mit Datum. */
+const clock = (t, now) => {
+  const d = new Date(t);
+  const hm = `${two(d.getHours())}:${two(d.getMinutes())}`;
+  return d.toDateString() === new Date(now).toDateString() ? hm : `${d.getDate()}.${d.getMonth() + 1}., ${hm}`;
+};
+
+function alertMeta(a, now) {
+  const t = [a.source];
+  if (a.from && a.from > now) t.push(`ab ${clock(a.from, now)} Uhr`);
+  else if (a.label === 'Eilmeldung' && a.from) t.push(`${clock(a.from, now)} Uhr`);
+  if (a.end) t.push(`bis ${clock(a.end, now)} Uhr`);
+  return t.join(' · ');
+}
+
+const EXAMPLE = [
+  { id: 'test|1', label: 'Amtliche Warnung', title: 'Beispiel: Unwetterwarnung vor schweren Sturmböen', text: 'So sieht eine amtliche Warnung aus. Dieses Beispiel erscheint nur mit „eilband-test“ in der Adresse.', todo: 'Fenster und Türen schließen, lose Gegenstände im Garten sichern.', source: 'Deutscher Wetterdienst', from: null, end: null, link: null, rank: 4 },
+  { id: 'test|2', label: 'Eilmeldung', title: 'Beispiel: So sieht eine Eilmeldung der Tagesschau aus', text: 'Der Kurztext steht hier, der QR-Code führt zum Artikel.', todo: '', source: 'Tagesschau', from: null, end: null, link: 'https://www.tagesschau.de/', rank: 3 },
+];
+
+const ALERT_STYLE = `
+*{box-sizing:border-box}
+:host{all:initial;font-family:Inter,Roboto,system-ui,sans-serif}
+.band{position:fixed;top:0;right:0;height:56px;display:flex;align-items:stretch;background:#B3261E;color:#fff;box-shadow:0 2px 10px rgba(0,0,0,.3);animation:in .3s ease-out}
+@keyframes in{from{transform:translateY(-100%)}}
+@media (prefers-reduced-motion:reduce){.band{animation:none}}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
+button:focus-visible{outline:3px solid #fff;outline-offset:-4px}
+.open{flex:1;min-width:0;display:flex;align-items:center;gap:14px;padding:0 16px;text-align:left}
+.label{flex:none;background:#fff;color:#B3261E;font-size:15px;font-weight:700;border-radius:8px;padding:6px 10px}
+.t{flex:1;min-width:0;font-size:19px;line-height:1.2;font-weight:600;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.m{flex:none;max-width:270px;font-size:14px;line-height:1.25;text-align:right}
+.read{flex:none;padding:0 20px;font-size:16px;font-weight:600;background:rgba(0,0,0,.18)}
+.shade{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:40px}
+.sheet{width:820px;max-width:100%;max-height:100%;display:flex;flex-direction:column;background:#fff;color:#16202A;border-radius:18px;border-top:10px solid #B3261E;overflow:hidden}
+.sheet[data-dark]{background:#182028;color:#E8EEF2}
+.body{display:flex;gap:28px;padding:26px 30px 8px;overflow:auto}
+.txt{flex:1;min-width:0;font-size:19px;line-height:1.45}
+h2{margin:12px 0 6px;font-size:28px;line-height:1.2}
+p{margin:12px 0;white-space:pre-line}
+.src{font-size:16px;opacity:.75}
+.side{flex:none;width:190px;font-size:15px;line-height:1.3;text-align:center}
+.qr{width:190px;height:190px;border-radius:10px;display:block;margin-bottom:8px}
+.sheet .label{background:#B3261E;color:#fff;display:inline-block}
+.foot{display:flex;gap:12px;justify-content:flex-end;padding:16px 30px 24px}
+.foot button{min-height:52px;padding:0 24px;font-size:18px;font-weight:600;border-radius:12px;border:2px solid currentColor}
+.foot .read{background:#B3261E;border-color:#B3261E;color:#fff}
+`;
+
+function startAlert(win, qr) {
+  if (win.__haNewsAlert) return;
+  win.__haNewsAlert = true;
+  const doc = win.document;
+  const details = {}; // je Warnsensor { key, data }, damit jede Warnung nur einmal abgefragt wird
+  let host = null;
+  let root = null;
+  let list = [];
+  let at = 0;
+  let turned = 0;
+  let open = null;
+  let shut = 0;
+  let html = '';
+
+  const load = (key) => {
+    try { return JSON.parse(win.localStorage.getItem(key)); } catch (e) { return null; }
+  };
+  let read = load(ALERT_READ) || {};
+  const e = (s) => String(s).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+
+  /** Einzelheiten einer Warnung; undefined, solange sie noch unterwegs sind. */
+  const detail = (hass, id) => {
+    const a = hass.states[id].attributes || {};
+    if (a.headline || !(hass.services && hass.services.nina && hass.services.nina.get_details)) return a;
+    const key = a.id || hass.states[id].last_changed;
+    const d = details[id];
+    if (d && d.key === key && (d.data || Date.now() < d.again)) return d.data || d.last;
+    const next = { key, data: null, last: undefined, again: Date.now() + 60000 };
+    details[id] = next;
+    hass.callService('nina', 'get_details', {}, { entity_id: id }, false, true)
+      .then((r) => { next.data = (r && r.response && r.response[id]) || null; if (!next.data) next.last = a; })
+      .catch(() => { next.last = a; }) // ohne Einzelheiten steht wenigstens „Amtliche Warnung“ da
+      .then(() => tick());
+    return d && d.key === key ? d.last : undefined;
+  };
+
+  const done = (a) => {
+    const now = Date.now();
+    read = Object.fromEntries(Object.entries({ ...read, [a.id]: now }).filter(([, t]) => now - t < READ_FOR));
+    try { win.localStorage.setItem(ALERT_READ, JSON.stringify(read)); } catch (x) { /* gilt dann bis zum Neuladen */ }
+    open = null;
+    tick();
+  };
+
+  /** Das Band lässt die Seitenleiste frei, damit man die Ansicht weiter wechseln kann. */
+  const left = () => {
+    const ha = doc.querySelector('home-assistant');
+    const main = ha && ha.shadowRoot && ha.shadowRoot.querySelector('home-assistant-main');
+    const panel = main && main.shadowRoot && main.shadowRoot.querySelector('partial-panel-resolver');
+    const x = panel ? panel.getBoundingClientRect().left : 0;
+    return x > 0 && x < win.innerWidth / 2 ? Math.round(x) : 0;
+  };
+
+  const paint = (hass) => {
+    const a = list[at];
+    if (!a && !open) {
+      if (host) host.remove();
+      host = null;
+      html = '';
+      return;
+    }
+    if (!host) {
+      host = doc.createElement('div');
+      host.id = 'ha-news-eilband';
+      host.style.cssText = 'position:fixed;z-index:2147483000;top:0;left:0'; // unter der Nacht-Ebene von ha-sysinfo-card
+      root = host.attachShadow({ mode: 'open' });
+      root.addEventListener('click', (ev) => {
+        const el = ev.target;
+        const act = el.closest && el.closest('[data-do]');
+        if (act) {
+          if (act.dataset.do === 'open') { open = list[at]; shut = Date.now() + SHEET_FOR; tick(); }
+          else if (act.dataset.do === 'read') { const x = open || list[at]; if (x) done(x); }
+          else { open = null; tick(); }
+        } else if (el.classList && el.classList.contains('shade')) { open = null; tick(); }
+      });
+      root.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && open) { open = null; tick(); } });
+      doc.body.appendChild(host);
+    }
+    const now = Date.now();
+    let next = `<style>${ALERT_STYLE}</style>`;
+    if (a) {
+      next += `<div class="band" role="alert" style="left:${left()}px"><button class="open" data-do="open"><span class="label">${e(a.label)}</span><span class="t">${e(a.title)}</span><span class="m">${e(alertMeta(a, now))}${list.length > 1 ? `<br>${at + 1} von ${list.length}` : ''}</span></button><button class="read" data-do="read">Gelesen</button></div>`;
+    }
+    if (open) {
+      const code = open.link ? qr(open.link) : '';
+      const dark = hass && hass.themes && hass.themes.darkMode;
+      next += `<div class="shade"><div class="sheet" role="dialog" aria-modal="true" aria-label="${e(open.title)}"${dark ? ' data-dark' : ''}><div class="body"><div class="txt"><span class="label">${e(open.label)}</span><h2>${e(open.title)}</h2><div class="src">${e(alertMeta(open, now))}</div>${open.text ? `<p>${e(open.text)}</p>` : ''}${open.todo ? `<p><b>Was tun:</b> ${e(open.todo)}</p>` : ''}</div>${code ? `<div class="side">${code}Mehr am Handy lesen</div>` : ''}</div><div class="foot"><button data-do="close">Schließen</button><button class="read" data-do="read">Gelesen</button></div></div></div>`;
+    }
+    if (next === html) return;
+    const was = root.querySelector('.shade');
+    const slide = !root.querySelector('.band');
+    html = next;
+    root.innerHTML = next;
+    const band = root.querySelector('.band');
+    if (band && !slide) band.style.animation = 'none'; // nur beim ersten Erscheinen hereinfahren
+    if (open && !was) root.querySelector('[data-do="close"]').focus({ preventScroll: true });
+  };
+
+  function tick() {
+    const ha = doc.querySelector('home-assistant');
+    const hass = ha && ha.hass;
+    if (!hass || !hass.states) return;
+    const now = Date.now();
+    const test = win.location.search.includes(ALERT_TEST);
+    let all = test ? [...EXAMPLE] : [];
+    let wait = false;
+    if (win.innerWidth >= MIN_WIDTH && (test || !load(ALERT_OFF))) {
+      for (const id of ninaSensors(hass)) {
+        const d = detail(hass, id);
+        if (d === undefined) wait = true;
+        else all.push(readWarning(d, now));
+      }
+      all.push(...readBreaking(hass, now));
+    } else all = [];
+    if (wait && list.length) return; // kein Flackern, während die Einzelheiten einer Verlängerung laden
+    const id = list[at] && list[at].id;
+    list = pickAlerts(all.filter(Boolean), read, now);
+    const same = list.findIndex((a) => a.id === id);
+    if (same < 0) { at = 0; turned = now; }
+    else if (now - turned >= TURN && !open) { at = (same + 1) % list.length; turned = now; }
+    else at = same;
+    if (open && now > shut) open = null;
+    paint(hass);
+  }
+
+  win.setInterval(tick, 1000);
+  tick();
+}
+
+
+const VERSION = '0.5.0';
 const DESIGN_W = 1280;
 const DESIGN_H = 1024;
 const CLOSE_AFTER = 90000; // Meldung schließt sich von selbst, das Panel hängt im Flur
@@ -2668,6 +2942,7 @@ h3 .dots{margin-left:auto;display:flex;gap:5px}
 class HaNewsCard extends HTMLElement {
   setConfig(config) {
     const c = { theme: 'light', title: 'Nachrichten', region_title: 'Region', national_title: 'Deutschland', world_title: 'Welt', way_title: 'Für unterwegs', near: [], way_words: [], hide: [], quiet: true, refresh: 10, live_minutes: 120, sound: true, rotate: 25, way_hours: 24, far: [], morning: '06:00-09:00', morning_title: 'Das Wichtigste', brief_title: 'Tagesschau in 100 Sekunden', brief_button: '100 Sekunden', ...(config || {}) };
+    this._alert = c.alert !== false;
     this._region = readFeeds(c.region, 'region');
     this._side = [
       { title: c.national_title, feeds: readFeeds(c.national, 'national') },
@@ -2729,6 +3004,11 @@ class HaNewsCard extends HTMLElement {
     clearInterval(this._tick);
     this._tick = setInterval(() => this._onTick(), 1000);
     if (this._root && !this._ro) this._watch();
+    // Das Eilband läuft ohne die Karte weiter, deshalb merkt sich das Gerät, ob es aus sein soll.
+    try {
+      if (this._alert) localStorage.removeItem(ALERT_OFF);
+      else localStorage.setItem(ALERT_OFF, '1');
+    } catch (e) { /* kein Speicher: dann bleibt das Band an */ }
     this._heard = this._heard || ((ev) => this._hear(ev));
     window.addEventListener('message', this._heard);
     this._queue();
@@ -3124,6 +3404,7 @@ if (!customElements.get('ha-news-card')) {
     description: 'Nachrichten für morgens: Meldungen für unterwegs, die Region mit Aufmacher und je eine Top-Meldung aus Deutschland und der Welt.',
   });
   console.info(`%c ha-news-card ${VERSION} `, 'background:#1E9E7A;color:#fff;border-radius:3px');
+  startAlert(window, qr);
 }
 
 })();

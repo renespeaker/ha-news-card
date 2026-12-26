@@ -20,3 +20,13 @@ sensor:
     scan_interval: { minutes: 15 }
     inclusions: [title, link, summary, published]
     match: 'Musterstadt|Lindenau'
+
+  # Kurzvideo für „brief“: Podcast-Feed mit angehängtem Video, dafür „links“ mitnehmen.
+  - platform: feedparser
+    name: News 100 Sekunden
+    feed_url: https://example.com/podcast-video.xml
+    date_format: '%Y-%m-%dT%H:%M:%S%z'
+    local_time: true
+    show_topn: 1
+    scan_interval: { minutes: 15 }
+    inclusions: [title, link, links, published]

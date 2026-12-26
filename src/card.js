@@ -1,17 +1,21 @@
+import { qrcode } from './qrcode.js';
 import {
   readFeeds,
   readLive,
   liveUrl,
   collect,
   region,
-  top,
+  tops,
+  readMorning,
+  isMorning,
+  headlines,
   ago,
   two,
   remember,
   isNew,
 } from './logic.js';
 
-const VERSION = '0.3.0';
+const VERSION = '0.4.0';
 const DESIGN_W = 1280;
 const DESIGN_H = 1024;
 const CLOSE_AFTER = 90000; // Meldung schließt sich von selbst, das Panel hängt im Flur
@@ -29,10 +33,26 @@ const P = {
   live: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="m8 2.5 4 4 4-4M10.5 11v5l4-2.5z"/>',
   loud: '<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/>',
   mute: '<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM16 9.5l5 5M21 9.5l-5 5"/>',
+  play: '<path d="M8 5.5v13l10.5-6.5z"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
 };
 const ic = (name) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${P[name]}</svg>`;
 const esc = (s) => String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+/** QR-Code als SVG mit weißem Rand, damit ihn die Kamera auch im dunklen Design erkennt. */
+function qr(text) {
+  try {
+    const q = qrcode(0, 'L');
+    q.addData(text);
+    q.make();
+    const n = q.getModuleCount();
+    let d = '';
+    for (let y = 0; y < n; y += 1) for (let x = 0; x < n; x += 1) if (q.isDark(y, x)) d += `M${x} ${y}h1v1h-1z`;
+    return `<svg class="qr" viewBox="-4 -4 ${n + 8} ${n + 8}" shape-rendering="crispEdges" role="img" aria-label="QR-Code zum Artikel"><path fill="#fff" d="M-4-4h${n + 8}v${n + 8}h-${n + 8}z"/><path fill="#000" d="${d}"/></svg>`;
+  } catch (e) {
+    return ''; // Adresse zu lang für einen QR-Code
+  }
+}
 
 const STYLE = `
 :host{display:block;position:relative;overflow:hidden;box-sizing:border-box;font-family:Inter,Roboto,system-ui,sans-serif;background:var(--bg);
@@ -43,19 +63,21 @@ const STYLE = `
   grid-template-columns:978px 258px;grid-template-rows:96px 272px 600px;background:var(--bg);color:var(--text);font-size:15px;line-height:1.35}
 .flat{display:contents}
 .stage.noway{grid-template-rows:96px 884px}
+.stage.am{grid-template-rows:96px 437px 200px 223px}
+.stage.am.noway{grid-template-rows:96px 437px 435px}
 .c{background:var(--card);border-radius:12px;padding:18px 20px;display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
 svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
 button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent;border:0;background:none;padding:0;text-align:left;min-width:0;min-height:0}
 button:focus-visible{outline:3px solid var(--text);outline-offset:2px}
 .num{font-variant-numeric:tabular-nums}
 
-.head{grid-column:1/3;flex-direction:row;align-items:center;gap:18px;padding:14px 22px}
+.head{grid-column:1/3;flex-direction:row;align-items:center;gap:12px;padding:14px 22px}
 .head .ico{width:52px;height:52px;border-radius:12px;background:var(--inner);display:grid;place-items:center;flex:none}
 .head .ico svg{width:30px;height:30px}
 .head .t{flex:1;min-width:0;line-height:1.3}
 .head .t b{font-size:26px;font-weight:700;display:block}
 .head .t span{font-size:15px;font-weight:600;display:block;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.again{height:46px;padding:0 16px 0 12px;border:1px solid var(--border);border-radius:10px;font-size:15px;font-weight:600;display:flex;align-items:center;gap:10px;flex:none;margin-right:12px}
+.again{height:46px;padding:0 16px 0 12px;border:1px solid var(--border);border-radius:10px;font-size:15px;font-weight:600;display:flex;align-items:center;gap:10px;flex:none;margin-right:10px}
 .again.on svg{animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.again.on svg{animation:none;opacity:.5}}
@@ -95,6 +117,24 @@ h3 i svg{width:17px;height:17px;stroke-width:2.2}
 .noway .live .lead .h{font-size:28px;--n:4}.noway .live .lead .p{margin-top:10px;--n:7}
 .live .n .h{font-size:17px;--n:3}.live .n .p{display:none}
 .player{position:absolute;border:0;border-radius:10px;background:#000}
+.day{display:grid;grid-template-columns:minmax(0,1fr) 560px;gap:24px;flex:1;min-height:0}
+.day .n{flex-direction:row;gap:12px;align-items:flex-start;padding:9px 0}
+.day .n:first-child{padding-top:0}
+.day .n>b{font-size:22px;line-height:1.1;width:18px;flex:none;color:var(--muted)}
+.day .n>span{min-width:0;display:flex;flex-direction:column}
+.day .n .h{font-size:17px;line-height:1.25;--n:2}.day .n .p{display:none}.day .n .src{margin:0;padding-top:4px}
+.poster{flex:1;background:var(--inner);border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;position:relative;overflow:hidden}
+.poster svg{width:84px;height:84px;padding:20px;border-radius:50%;background:var(--text);color:var(--card);fill:currentColor}
+.poster b{font-size:24px}.poster span{color:var(--muted);font-size:15px}
+.day .ph{flex:1}
+.day .bar{margin-bottom:0}
+.am .w{padding:12px 14px}.am .w .h{font-size:17px;--n:2}.am .w .p{--n:1;font-size:14px;margin-top:4px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:minmax(0,1fr);gap:0 26px;flex:1;min-height:0}
+.two .n{padding:8px 0}.two .n:nth-child(-n+2){border:0;padding-top:0}
+.two .n .h{font-size:17px;--n:2}.two .n .p{display:none}
+.am.noway .two .n .h{font-size:18px}.am.noway .two .n .p{display:-webkit-box;--n:1}
+h3 .dots{margin-left:auto;display:flex;gap:5px}
+.dots u{width:7px;height:7px;border-radius:50%;background:var(--border)}.dots u.on{background:var(--text)}
 .list{display:grid;grid-auto-rows:minmax(0,1fr);min-height:0}
 .n{display:flex;flex-direction:column;padding:10px 0;border-top:1px solid var(--line);width:100%}
 .n:first-child{border:0;padding-top:0}
@@ -111,6 +151,11 @@ h3 i svg{width:17px;height:17px;stroke-width:2.2}
 .sheet .ph{height:360px;margin-bottom:22px}
 .sheet h2{font-size:34px;line-height:1.2;text-wrap:balance}
 .sheet p{font-size:21px;line-height:1.45;margin-top:14px;overflow-y:auto}
+.sheet:has(.qr) .ph{height:300px}
+.sheet .q{display:flex;gap:26px;align-items:flex-start;margin-top:14px;min-height:0}
+.sheet .q p{flex:1;margin:0;max-height:300px}
+.more{flex:none;width:230px;margin-left:auto;text-align:center;font-size:15px;font-weight:600}
+.qr{width:230px;height:230px;border-radius:10px;display:block;margin-bottom:8px}
 .sheet .f{display:flex;align-items:center;gap:16px;margin-top:22px}
 .sheet .src{font-size:16px;margin:0;padding:0;flex:1}
 .x{height:52px;padding:0 20px 0 14px;border:1px solid var(--border);border-radius:10px;font-size:17px;font-weight:700;display:flex;align-items:center;gap:8px}
@@ -118,7 +163,7 @@ h3 i svg{width:17px;height:17px;stroke-width:2.2}
 
 class HaNewsCard extends HTMLElement {
   setConfig(config) {
-    const c = { theme: 'light', title: 'Nachrichten', region_title: 'Region', national_title: 'Deutschland', world_title: 'Welt', way_title: 'Für unterwegs', near: [], way_words: [], hide: [], quiet: true, refresh: 10, live_minutes: 120, ...(config || {}) };
+    const c = { theme: 'light', title: 'Nachrichten', region_title: 'Region', national_title: 'Deutschland', world_title: 'Welt', way_title: 'Für unterwegs', near: [], way_words: [], hide: [], quiet: true, refresh: 10, live_minutes: 120, sound: true, rotate: 25, way_hours: 24, far: [], morning: '06:00-09:00', morning_title: 'Das Wichtigste', brief_title: 'Tagesschau in 100 Sekunden', brief_button: '100 Sekunden', ...(config || {}) };
     this._region = readFeeds(c.region, 'region');
     this._side = [
       { title: c.national_title, feeds: readFeeds(c.national, 'national') },
@@ -128,7 +173,17 @@ class HaNewsCard extends HTMLElement {
     const every = Number(c.refresh);
     if (!(every >= 0)) throw new Error('ha-news-card: "refresh" ist eine Zahl in Minuten, 0 schaltet das automatische Abrufen ab');
     this._every = every ? Math.max(5, every) * 60000 : 0;
-    this._channels = readLive(c.live);
+    this._brief = readFeeds(c.brief, 'brief')[0] || null;
+    // Das Kurzvideo ist ein Sender wie die anderen, nur kommt es aus einem Feed statt von YouTube.
+    this._channels = [...readLive(c.live), ...(this._brief ? [{ name: String(c.brief_button), brief: true }] : [])];
+    const pos = (k) => {
+      const n = Number(c[k]);
+      if (!(n >= 0)) throw new Error(`ha-news-card: "${k}" ist eine Zahl ab 0`);
+      return n;
+    };
+    this._turn = pos('rotate') ? Math.max(5, pos('rotate')) * 1000 : 0;
+    this._wayHours = pos('way_hours');
+    this._morning = readMorning(c.morning);
     const stop = Number(c.live_minutes);
     if (!(stop >= 0)) throw new Error('ha-news-card: "live_minutes" ist eine Zahl in Minuten, 0 lässt den Livestream ohne Ende laufen');
     this._liveFor = stop * 60000;
@@ -154,7 +209,7 @@ class HaNewsCard extends HTMLElement {
   }
 
   _feeds() {
-    return [...this._region, ...this._side.flatMap((s) => s.feeds)];
+    return [...this._region, ...this._side.flatMap((s) => s.feeds), ...(this._brief ? [this._brief] : [])];
   }
 
   getCardSize() {
@@ -183,13 +238,14 @@ class HaNewsCard extends HTMLElement {
     this._watchLive(null); // beim Wechsel der Ansicht soll nichts im Hintergrund weiterlaufen
   }
 
-  /** Livestream starten (Nummer des Senders) oder mit null beenden. Startet stumm, sonst blockt der Browser. */
+  /** Livestream oder Kurzvideo starten (Nummer des Senders) oder mit null beenden. Der Stream startet stumm, er soll nebenher laufen. */
   _watchLive(n) {
     if (this._player) this._player.remove();
     this._player = null;
     this._live = n;
     this._muted = true;
-    if (n !== null) {
+    if (n !== null && this._channels[n].brief) this._playBrief();
+    else if (n !== null) {
       const f = document.createElement('iframe');
       f.className = 'player';
       f.title = `${this._channels[n].name} live`;
@@ -198,11 +254,52 @@ class HaNewsCard extends HTMLElement {
       // Home Assistant verbietet den Referrer, ohne ihn zeigt YouTube nur „Fehler 153“.
       f.referrerPolicy = 'strict-origin-when-cross-origin';
       f.addEventListener('load', () => this._tell({ event: 'listening', id: 1, channel: 'widget' }));
-      f.src = liveUrl(this._channels[n], location.origin);
+      f.src = liveUrl(this._channels[n], location.origin, this._config.sound === false);
       this._player = f;
       this._liveEnd = this._liveFor ? this._now().getTime() + this._liveFor : Infinity;
     }
     this._queue();
+  }
+
+  /** Neueste Folge aus dem Feed `brief`: { media, t } oder null. */
+  _latest() {
+    if (!this._brief) return null;
+    const got = collect(this._hass && this._hass.states, [this._brief], { quiet: false }).items.filter((i) => i.media);
+    return got.sort((a, b) => (b.t || 0) - (a.t || 0) || a.order - b.order)[0] || null;
+  }
+
+  _playBrief() {
+    const i = this._latest();
+    if (!i) {
+      this._live = null;
+      return;
+    }
+    const v = document.createElement('video');
+    v.className = 'player';
+    v.controls = true;
+    v.playsInline = true;
+    v.src = i.media;
+    const mine = (f) => () => this._player === v && f();
+    v.addEventListener('ended', mine(() => this._watchLive(null)));
+    v.addEventListener('error', mine(() => {
+      const now = this._now().getTime();
+      this._note = { start: now, text: 'Video lädt nicht', until: now + NOTE_FOR };
+      this._watchLive(null);
+    }));
+    v.addEventListener('volumechange', mine(() => {
+      this._muted = v.muted;
+      this._queue();
+    }));
+    this._player = v;
+    this._muted = this._config.sound === false;
+    v.muted = this._muted;
+    this._liveEnd = Infinity;
+    // Mit Ton erlaubt der Browser das nur nach einem Antippen, sonst stumm weiter.
+    v.play().catch(mine(() => {
+      if (v.error) return;
+      v.muted = true;
+      v.play().catch(() => {});
+    }));
   }
 
   _tell(msg) {
@@ -241,10 +338,11 @@ class HaNewsCard extends HTMLElement {
   _build() {
     if (!this.shadowRoot) this.attachShadow({ mode: 'open' });
     this.style.height = String(this._config.height || 'calc(100vh - var(--header-height, 56px))');
-    this.shadowRoot.innerHTML = `<style>${STYLE}</style><div class="stage" id="stage" lang="de"><div id="body" class="flat"></div><div id="over" class="flat"></div></div>`;
+    this.shadowRoot.innerHTML = `<style>${STYLE}</style><div class="stage" id="stage" lang="de"><div id="body" class="flat"></div><div id="side" class="side"></div><div id="over" class="flat"></div></div>`;
     this._root = this.shadowRoot;
     this._stage = this._root.getElementById('stage');
     this._body = this._root.getElementById('body');
+    this._right = this._root.getElementById('side');
     this._over = this._root.getElementById('over');
     this._root.addEventListener('click', (ev) => this._onClick(ev));
     this._root.addEventListener('keydown', (ev) => ev.key === 'Escape' && this._show(null));
@@ -287,8 +385,11 @@ class HaNewsCard extends HTMLElement {
     if (this._note) this._status();
     this._auto();
     const minute = Math.floor(now / 60000);
-    if (minute !== this._minute) {
+    // Deutschland und Welt wechseln versetzt, damit nicht beide Kacheln zugleich springen.
+    const turn = this._turn && !this._open ? Math.floor((now * 2) / this._turn) : this._turned;
+    if (minute !== this._minute || turn !== this._turned) {
       this._minute = minute;
+      this._turned = turn;
       this._queue();
     }
   }
@@ -336,6 +437,7 @@ class HaNewsCard extends HTMLElement {
     const t = new Date(checked);
     let text = checked ? `Stand ${two(t.getHours())}:${two(t.getMinutes())}` : 'Aktualisieren';
     if (this._busy) text = 'Suche Neues …';
+    else if (this._note && this._note.text) text = this._note.text;
     else if (this._note && !this._note.ok) text = 'Abruf fehlgeschlagen';
     else if (this._note) {
       const n = (this._shown || []).filter((i) => isNew(this._mem, i, now, this._note.start)).length;
@@ -376,7 +478,8 @@ class HaNewsCard extends HTMLElement {
     }
     if (path.some((n) => n.id === 'sound')) {
       this._muted = !this._muted;
-      this._tell({ event: 'command', func: this._muted ? 'mute' : 'unMute', args: [] });
+      if (this._player instanceof HTMLVideoElement) this._player.muted = this._muted;
+      else this._tell({ event: 'command', func: this._muted ? 'mute' : 'unMute', args: [] });
       this._queue();
       return;
     }
@@ -420,41 +523,76 @@ class HaNewsCard extends HTMLElement {
     const opts = { hide: [].concat(c.hide), quiet: c.quiet !== false };
 
     const reg = collect(states, this._region, opts);
-    const r = region(reg.items, { now, near: [].concat(c.near), way: [].concat(c.way_words) });
+    const am = isMorning(this._morning, d);
+    const r = region(reg.items, { now, near: [].concat(c.near), far: [].concat(c.far), way: [].concat(c.way_words), wayHours: this._wayHours, count: am ? 10 : 8 });
+    const taken = [];
     const side = this._side.map((s) => {
       const got = collect(states, s.feeds, opts);
-      return { ...s, down: got.down, items: got.items, item: top(got.items, { now }) };
+      const best = tops(got.items, { now, not: taken });
+      taken.push(...best);
+      return { ...s, down: got.down, items: got.items, best };
     });
+    const rest = [r.lead, ...r.list].filter(Boolean);
+    const five = am ? headlines(rest, side.map((s) => s.best)) : [];
+    for (const [k, s] of side.entries()) {
+      // Was morgens schon unter „Das Wichtigste“ steht, braucht die Kachel nicht noch einmal.
+      const left = s.best.filter((i) => !five.includes(i));
+      s.show = left.length ? left : s.best;
+      const n = s.show.length;
+      s.at = this._turn && n ? Math.floor(((this._turned || 0) + k) / 2) % n : 0;
+      s.item = s.show[s.at] || null;
+    }
     this._remember([...reg.items, ...side.flatMap((s) => s.items)], now);
-    const down = [...new Set([...reg.down, ...side.flatMap((s) => s.down)])];
+    const clip = this._latest();
+    const noClip = this._brief && !clip ? [this._brief.name || String(c.brief_title)] : [];
+    const down = [...new Set([...reg.down, ...side.flatMap((s) => s.down), ...noClip])];
     const count = r.road.length + (r.lead ? 1 : 0) + r.list.length;
     const line = down.length
       ? `Kein Empfang: ${down.join(', ')}`
-      : `${count} ${count === 1 ? 'Meldung' : 'Meldungen'} aus der Region${r.road.length ? `, ${r.road.length} davon für unterwegs` : ''}`;
+      : `${count} ${count === 1 ? 'Meldung' : 'Meldungen'} aus der Region${r.road.length ? `, ${r.road.length} für unterwegs` : ''}`;
 
     this._items = [];
-    this._shown = [...r.road, r.lead, ...r.list, ...side.map((s) => s.item)].filter(Boolean);
+    this._shown = [...r.road, r.lead, ...r.list, ...side.flatMap((s) => s.best)].filter(Boolean);
     const empty = (names) => `<div class="empty">${names.length ? `Kein Empfang von ${esc([...new Set(names)].join(', '))}. Gibt es den Sensor in Home Assistant?` : 'Gerade keine Meldungen.'}</div>`;
     const way = r.road.length ? `<section class="c"><h3><i>${ic('way')}</i>${esc(c.way_title)}</h3><div class="way">${r.road.map((i) => this._item(i, 'w', '', now)).join('')}</div></section>` : '';
-    const live = this._player ? `<div class="reg live"><div class="watch"><div class="slot"></div><div class="bar"><button class="tv" id="sound">${ic(this._muted ? 'mute' : 'loud')}${this._muted ? 'Ton einschalten' : 'Ton ausschalten'}</button><button class="tv" data-tv="${this._live}">${ic('close')}Beenden</button></div>${r.lead ? this._item(r.lead, 'lead', '', now) : empty(reg.down)}</div><div class="list">${r.list.map((i) => this._item(i, 'n', '', now)).join('')}</div></div>` : '';
+    const bar = this._player ? `<div class="bar">${c.sound === false ? '' : `<button class="tv" id="sound">${ic(this._muted ? 'mute' : 'loud')}${this._muted ? 'Ton einschalten' : 'Ton ausschalten'}</button>`}<button class="tv" data-tv="${this._live}">${ic('close')}Beenden</button></div>` : '';
+    const live = this._player ? `<div class="reg live"><div class="watch"><div class="slot"></div>${bar}${r.lead ? this._item(r.lead, 'lead', '', now) : empty(reg.down)}</div><div class="list">${r.list.map((i) => this._item(i, 'n', '', now)).join('')}</div></div>` : '';
     const main = live || (r.lead
       ? `<div class="reg">${this._item(r.lead, 'lead', this._photo(r.lead, true), now)}<div class="list">${r.list.map((i) => this._item(i, 'n', '', now)).join('')}</div></div>`
       : empty(reg.down));
-    const right = side.map((s) => `<section class="c"><h3>${esc(s.title)}</h3>${s.item ? this._item(s.item, '', this._photo(s.item, false), now) : empty(s.down)}</section>`).join('');
+    let news = `<section class="c"><h3>${esc(c.region_title)}</h3>${main}</section>`;
+    if (am) {
+      const n = this._channels.findIndex((s) => s.brief);
+      const pic = five.find((i) => i.image && !this._broken.has(i.image));
+      const idle = clip && n >= 0
+        ? `<button class="poster" data-tv="${n}">${ic('play')}<b>${esc(c.brief_title)}</b><span>${esc(['Antippen zum Abspielen', clip.t ? ago(clip.t, now) : ''].filter(Boolean).join(', '))}</span></button>`
+        : this._photo(pic || {}, true);
+      const others = rest.filter((i) => !five.includes(i));
+      this._items = [];
+      const lines = five.map((i, k) => this._item(i, 'n', '', now).replace(/^(<button[^>]*>)([\s\S]*)(<\/button>)$/, `$1<b class="num">${k + 1}</b><span>$2</span>$3`)).join('');
+      const first = `<section class="c"><h3>${esc(c.morning_title)}</h3><div class="day"><div class="list">${lines || empty(reg.down)}</div><div class="watch">${this._player ? `<div class="slot"></div>${bar}` : idle}</div></div></section>`;
+      const road = r.road.length ? `<section class="c"><h3><i>${ic('way')}</i>${esc(c.way_title)}</h3><div class="way">${r.road.map((i) => this._item(i, 'w', '', now)).join('')}</div></section>` : '';
+      news = `${first}${road}<section class="c"><h3>${esc(c.region_title)}</h3>${others.length ? `<div class="two">${others.slice(0, r.road.length ? 4 : 6).map((i) => this._item(i, 'n', '', now)).join('')}</div>` : empty([])}</section>`;
+    } else news = `${way}${news}`;
+    const right = side.map((s) => `<section class="c"><h3>${esc(s.title)}${s.show.length > 1 && this._turn ? `<span class="dots">${s.show.map((x, k) => `<u${k === s.at ? ' class="on"' : ''}></u>`).join('')}</span>` : ''}</h3>${s.item ? this._item(s.item, '', this._photo(s.item, false), now) : empty(s.down)}</section>`).join('');
     const o = this._open;
-    const sheet = o ? `<div class="veil"><div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-label="${esc(o.title)}">${this._photo(o, false)}<h2>${esc(o.title)}</h2>${o.text ? `<p>${esc(o.text)}</p>` : ''}<div class="f">${this._src(o, now)}<button class="x" id="close">${ic('close')}Schließen</button></div></div></div>` : '';
+    const code = o && o.link ? qr(o.link) : '';
+    const sheet = o ? `<div class="veil"><div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-label="${esc(o.title)}">${this._photo(o, false)}<h2>${esc(o.title)}</h2><div class="q">${o.text ? `<p>${esc(o.text)}</p>` : ''}${code ? `<div class="more">${code}Weiterlesen am Handy</div>` : ''}</div><div class="f">${this._src(o, now)}<button class="x" id="close">${ic('close')}Schließen</button></div></div></div>` : '';
 
     const html = `
 <header class="c head"><div class="ico">${ic('news')}</div><div class="t"><b>${esc(c.title)}</b><span>${esc(line)}</span></div>
-${this._channels.map((s, n) => `<button class="tv${n === this._live ? ' on' : ''}" data-tv="${n}" aria-pressed="${n === this._live}" title="${esc(s.name)} live ${n === this._live ? 'beenden' : 'ansehen'}">${ic('live')}${esc(s.name)}</button>`).join('')}
+${this._channels.map((s, n) => s.brief && !clip ? '' : `<button class="tv${n === this._live ? ' on' : ''}" data-tv="${n}" aria-pressed="${n === this._live}" title="${esc(s.brief ? c.brief_title : `${s.name} live`)} ${n === this._live ? 'beenden' : 'ansehen'}">${ic('live')}${esc(s.name)}</button>`).join('')}
 <button class="again" id="again" title="Jetzt nach neuen Meldungen suchen">${ic('again')}<span class="num"></span></button>
 <div class="clock"><b class="num">${two(d.getHours())}:${two(d.getMinutes())}</b><span>${esc(d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' }))}</span></div></header>
-${way}<section class="c"><h3>${esc(c.region_title)}</h3>${main}</section>
-<div class="side">${right}</div>`;
+${news}`;
     if (html !== this._html) {
       this._html = html;
-      this._stage.className = `stage${way ? '' : ' noway'}`;
+      this._stage.className = `stage${r.road.length ? '' : ' noway'}${am ? ' am' : ''}`;
       this._body.innerHTML = html;
+    }
+    if (right !== this._rightHtml) {
+      this._rightHtml = right;
+      this._right.innerHTML = right;
     }
     if (sheet !== this._sheet) {
       this._sheet = sheet;

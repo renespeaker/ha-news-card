@@ -44,6 +44,12 @@ const slim = (u) => u && u.replace(/([?&]w=)\d{4,}(?=&|$)/, '$11000');
 
 const safeUrl = (u) => (typeof u === 'string' && /^https?:\/\//i.test(u) ? u : null);
 
+/** Angehängtes Video oder Audio (Podcast-Feeds); steht bei Feedparser unter "links". */
+function media(e) {
+  const l = [].concat(e.links || [], e.enclosures || []).find((x) => x && /^(?:video|audio)\//.test(x.type || '') && safeUrl(x.href));
+  return l ? { media: l.href } : {};
+}
+
 /** Ein Eintrag aus dem Attribut "entries" von Feedparser, vereinheitlicht. */
 export function readEntry(e, source, order = 0) {
   if (!e || typeof e !== 'object') return null;
@@ -54,6 +60,8 @@ export function readEntry(e, source, order = 0) {
   // Google News hängt „ - Quelle“ an den Titel und wiederholt beides als Kurztext.
   const google = /^https:\/\/news\.google\.com\//.test(e.link || '');
   if (google) title = title.replace(/\s+-\s+(?:(?!\s-\s).)+$/, '');
+  // Der Deutschlandfunk stellt ein Stichwort voran: „Karibik - US-Kriegsschiff vor Kuba“.
+  if (/^https:\/\/www\.deutschlandfunk\.de\//.test(e.link || '')) title = title.replace(/^.{2,60}?\s+-\s+(?=.{25})/, '');
   if (!title) return null;
   const text = google ? '' : plain(e.summary || e.description).replace(/^[^()]{2,60}\(ots\)\s*-\s*/, '').replace(/\s*(?:\.\.\.|…)$/, ' …');
   const image = safeUrl(e.image);
@@ -64,6 +72,7 @@ export function readEntry(e, source, order = 0) {
     link: safeUrl(e.link) || '',
     image: image && !/home-assistant\.io\/images\/favicon/.test(image) ? slim(image) : null,
     t: when(e.published || e.updated || e.created),
+    ...media(e),
     source,
     order,
   };
@@ -81,13 +90,13 @@ export function similar(a, b) {
   return same >= 3 && same / Math.min(x.size, y.size) >= 0.6;
 }
 
-/** Doppelte entfernen; bei gleichen Meldungen bleibt die zuerst genannte, außer nur die andere hat einen Kurztext. */
+/** Doppelte entfernen; bei gleichen Meldungen bleibt die zuerst genannte, außer nur die andere hat einen Kurztext oder ist frei lesbar. */
 export function unique(items) {
   const out = [];
   for (const i of items) {
     const at = out.findIndex((o) => (o.link && o.link === i.link) || similar(o.title, i.title));
     if (at < 0) out.push(i);
-    else if (!out[at].text && i.text) out[at] = i;
+    else if ((!out[at].text && i.text) || (out[at].paid && !i.paid && i.text)) out[at] = i;
   }
   return out;
 }
@@ -97,23 +106,24 @@ const has = (list, s) => list.some((w) => s.toLowerCase().includes(String(w).toL
 export const isHarsh = (i) => HARSH.test(`${i.title} ${i.text}`);
 export const isWay = (i, extra = []) => WAY.test(i.title) || has(extra, i.title);
 
-/** Punkte für die Reihenfolge: neu ist gut, Nähe zählt extra, Bezahlartikel etwas weniger. */
-function rank(i, near, now) {
+/** Punkte für die Reihenfolge, in Stunden: neu ist gut, Nähe zählt extra, Bezahlartikel und Randorte rutschen ab. */
+function rank(i, near, far, now) {
   const age = i.t === null ? 48 : Math.max(0, (now - i.t) / HOUR);
-  return -age + (has(near, `${i.title} ${i.text}`) ? 14 : 0) - (i.paid ? 5 : 0);
+  const place = has(near, i.title) ? 24 : has(near, i.text) ? 12 : has(far, i.title) ? -18 : 0;
+  return -age + place - (i.paid ? 12 : 0);
 }
 
 /**
  * Regionale Meldungen aufteilen: unterwegs (bis 3), Aufmacher und Liste, zusammen `count`.
  * Eine Quelle füllt höchstens die Hälfte der Liste, solange es andere gibt.
  */
-export function region(items, { now, near = [], way = [], count = 8, wayMax = 3, wayHours = 72, hours = 96 }) {
+export function region(items, { now, near = [], far = [], way = [], count = 8, wayMax = 3, wayHours = 24, hours = 96 }) {
   const byNew = (a, b) => (b.t || 0) - (a.t || 0);
   const all = unique([...items].sort(byNew));
   const young = (i, h) => i.t !== null && now - i.t < h * HOUR;
   const road = all.filter((i) => isWay(i, way) && young(i, wayHours))
-    .sort((a, b) => ACUTE.test(b.title) - ACUTE.test(a.title)).slice(0, wayMax);
-  const left = all.filter((i) => !road.includes(i)).sort((a, b) => rank(b, near, now) - rank(a, near, now));
+    .sort((a, b) => ACUTE.test(b.title) - ACUTE.test(a.title) || !!a.paid - !!b.paid).slice(0, wayMax);
+  const left = all.filter((i) => !road.includes(i)).sort((a, b) => rank(b, near, far, now) - rank(a, near, far, now));
   const rest = [...left.filter((i) => young(i, hours)), ...left.filter((i) => !young(i, hours))];
   const lead = rest.find((i) => i.image) || rest[0] || null;
   const n = Math.max(0, count - road.length - (lead ? 1 : 0));
@@ -125,10 +135,39 @@ export function region(items, { now, near = [], way = [], count = 8, wayMax = 3,
   return { road, lead, list };
 }
 
-/** Top-Meldung: die Reihenfolge des Feeds gilt, weil die Redaktion sie festlegt. */
-export function top(items, { now, hours = 36 }) {
-  const s = [...items].sort((a, b) => a.order - b.order);
-  return s.find((i) => i.t !== null && now - i.t < hours * HOUR) || s[0] || null;
+/**
+ * Top-Meldungen: je Quelle gilt die Reihenfolge des Feeds, weil die Redaktion sie festlegt.
+ * Die Quellen wechseln sich ab; zuerst kommt von jeder die oberste.
+ */
+export function tops(items, { now, count = 5, hours = 36, not = [] }) {
+  const mixed = [];
+  const at = {};
+  for (const i of [...items].sort((a, b) => a.order - b.order)) {
+    const n = at[i.entity] = (at[i.entity] || 0) + 1;
+    mixed.push({ i, n });
+  }
+  mixed.sort((a, b) => a.n - b.n);
+  const all = unique(mixed.map((m) => m.i)).filter((i) => !not.some((o) => o.link === i.link || similar(o.title, i.title)));
+  const young = all.filter((i) => i.t !== null && now - i.t < hours * HOUR);
+  return (young.length ? young : all).slice(0, count);
+}
+
+/** "06:00-09:00" als Minuten seit Mitternacht; false schaltet den Morgenmodus ab. */
+export function readMorning(v) {
+  if (v === false || v === null || v === '') return null;
+  const m = /^(\d{1,2}):(\d\d)\s*[-–]\s*(\d{1,2}):(\d\d)$/.exec(String(v).trim());
+  const [from, to] = m ? [m[1] * 60 + Number(m[2]), m[3] * 60 + Number(m[4])] : [];
+  if (!m || !(from < to) || to > 1440) throw new Error('ha-news-card: "morning" braucht die Form "06:00-09:00" oder false');
+  return { from, to };
+}
+
+export const isMorning = (m, d) => !!m && d.getHours() * 60 + d.getMinutes() >= m.from && d.getHours() * 60 + d.getMinutes() < m.to;
+
+/** Fünf Schlagzeilen für morgens: drei aus der Region, dazu Deutschland und Welt. */
+export function headlines(regional, others, count = 5) {
+  const first = others.map((s) => s[0]).filter(Boolean);
+  const near = regional.slice(0, Math.max(0, count - first.length));
+  return [...near, ...first];
 }
 
 export const two = (n) => String(n).padStart(2, '0');
@@ -226,8 +265,13 @@ export function readLive(list) {
   });
 }
 
-export function liveUrl(s, origin) {
+/** Ohne Lautsprecher bittet `captions` YouTube um Untertitel; nicht jeder Livestream hat welche. */
+export function liveUrl(s, origin, captions = false) {
   const q = new URLSearchParams({ autoplay: 1, mute: 1, playsinline: 1, rel: 0, hl: 'de', enablejsapi: 1, origin });
+  if (captions) {
+    q.set('cc_load_policy', 1);
+    q.set('cc_lang_pref', 'de');
+  }
   if (!s.video) q.set('channel', s.channel);
   return `https://www.youtube.com/embed/${s.video || 'live_stream'}?${q}`;
 }

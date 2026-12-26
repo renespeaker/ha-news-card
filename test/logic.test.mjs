@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { plain, when, readEntry, similar, unique, isWay, isHarsh, region, top, ago, readFeeds, collect, remember, isNew, readLive, liveUrl } from '../src/logic.js';
+import { plain, when, readEntry, similar, unique, isWay, isHarsh, region, tops, readMorning, isMorning, headlines, ago, readFeeds, collect, remember, isNew, readLive, liveUrl } from '../src/logic.js';
 import { STATES, NOW } from './fixture.mjs';
 
 const now = NOW.getTime();
@@ -70,10 +70,47 @@ test('Region: Nähe schlägt etwas ältere Meldung, alte Verkehrsmeldung fällt 
   assert.deepEqual(region([], { now }), { road: [], lead: null, list: [] });
 });
 
-test('Top-Meldung folgt der Reihenfolge des Feeds, nicht der Uhrzeit', () => {
-  assert.equal(top([it('zweite', { order: 1 }), it('erste', { order: 0, t: now - 5 * 3600000 })], { now }).title, 'erste');
-  assert.equal(top([it('uralt', { t: now - 90 * 3600000 }), it('frisch', { order: 1 })], { now }).title, 'frisch');
-  assert.equal(top([], { now }), null);
+test('Top-Meldungen: Reihenfolge des Feeds, Quellen im Wechsel, nichts doppelt', () => {
+  const a = (title, order, o) => it(title, { order, entity: 'a', ...o });
+  const b = (title, order, o) => it(title, { order, entity: 'b', ...o });
+  const t = (list, o) => tops(list, { now, ...o }).map((i) => i.title);
+  assert.deepEqual(t([a('Eins', 0, { t: now - 5 * 3600000 }), a('Zwei', 1), a('Drei', 2), b('Vier', 0), b('Eins', 1)]), ['Eins', 'Vier', 'Zwei', 'Drei']);
+  assert.deepEqual(t([a('uralt', 0, { t: now - 90 * 3600000 }), a('frisch', 1)]), ['frisch']);
+  assert.deepEqual(t([a('uralt', 0, { t: now - 90 * 3600000 })]), ['uralt']);
+  assert.deepEqual(t([a('Eins', 0), a('Zwei', 1)], { not: [it('Eins')] }), ['Zwei']);
+  assert.equal(t(['A', 'B', 'C', 'D', 'E', 'F'].map((x, n) => a(x, n))).length, 5);
+});
+
+test('Unterwegs: nur die letzten 24 Stunden, einstellbar', () => {
+  const old = [it('Brücke gesperrt', { t: now - 30 * 3600000 })];
+  assert.equal(region(old, { now }).road.length, 0);
+  assert.equal(region(old, { now, wayHours: 48 }).road.length, 1);
+});
+
+test('Region: Randorte und Bezahlartikel rutschen nach hinten', () => {
+  const h = 3600000;
+  const r = region([it('Wildblumen in Fernstadt'), it('Neues Museum', { paid: 'MT+', t: now - h }), it('Chor sucht Stimmen', { t: now - 6 * h }), it('Fest in Lindenau', { t: now - 20 * h })], { now, near: ['Lindenau'], far: ['Fernstadt'] });
+  assert.deepEqual([r.lead, ...r.list].map((i) => i.title), ['Fest in Lindenau', 'Chor sucht Stimmen', 'Neues Museum', 'Wildblumen in Fernstadt']);
+  assert.equal(unique([it('Fest am Fluss', { paid: 'MT+', text: 'x' }), it('Fest am Fluss', { text: 'y', link: 'z' })])[0].paid, '');
+});
+
+test('Morgenmodus: Uhrzeiten und fünf Schlagzeilen', () => {
+  const m = readMorning('06:00-09:00');
+  const at = (h, min) => isMorning(m, new Date(2026, 2, 11, h, min));
+  assert.deepEqual([at(5, 59), at(6, 0), at(8, 59), at(9, 0)], [false, true, true, false]);
+  assert.equal(isMorning(readMorning(false), new Date()), false);
+  assert.throws(() => readMorning('9-6'), /morning/);
+  assert.throws(() => readMorning('09:00-06:00'), /morning/);
+  const r = ['a', 'b', 'c', 'd'].map((x) => it(x));
+  assert.deepEqual(headlines(r, [[it('D')], [it('W')]]).map((i) => i.title), ['a', 'b', 'c', 'D', 'W']);
+  assert.equal(headlines(r.slice(0, 1), [[], [it('W')]]).length, 2);
+});
+
+test('Podcast: angehängtes Video lesen, anderes nicht', () => {
+  const links = [{ type: 'text/html', href: 'https://a.test/' }, { type: 'video/mp4', href: 'https://a.test/v.mp4', rel: 'enclosure' }];
+  assert.equal(readEntry({ title: 'x', links }, 'X').media, 'https://a.test/v.mp4');
+  assert.equal(readEntry({ title: 'x', links: [{ type: 'video/mp4', href: 'javascript:1' }] }, 'X').media, undefined);
+  assert.equal(readEntry({ title: 'Karibik - Kriegsschiff liegt weiter vor der Insel', link: 'https://www.deutschlandfunk.de/x' }, 'X').title, 'Kriegsschiff liegt weiter vor der Insel');
 });
 
 test('Alter', () => {
@@ -135,6 +172,8 @@ test('Livesender: Kanal oder Video, Unsinn wird abgelehnt', () => {
   const u = new URL(liveUrl(a, 'http://ha.test:8123'));
   assert.equal(u.pathname, '/embed/live_stream');
   assert.deepEqual(['channel', 'mute', 'autoplay', 'origin'].map((k) => u.searchParams.get(k)), [channel, '1', '1', 'http://ha.test:8123']);
+  assert.equal(u.searchParams.has('cc_load_policy'), false);
+  assert.match(liveUrl(a, 'x', true), /cc_load_policy=1/);
   assert.equal(new URL(liveUrl(b, 'x')).pathname, '/embed/abcdefghijk');
   assert.throws(() => readLive([{ name: 'X', channel: 'https://youtube.com/@x' }]), /channel/);
   assert.throws(() => readLive([{ channel }]), /name/);

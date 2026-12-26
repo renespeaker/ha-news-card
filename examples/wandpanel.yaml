@@ -9,6 +9,11 @@ cards:
     refresh: 10                      # Minuten; holt neue Meldungen, solange die Karte zu sehen ist
     region_title: Musterstadt
     near: [Lindenau]                 # Orte in der Nähe rücken nach vorn
+    far: [Fernstadt]                 # Randorte rutschen nach hinten
+    way_hours: 24                    # so lange bleibt etwas unter „Für unterwegs“
+    rotate: 25                       # Sekunden je Meldung bei Deutschland und Welt
+    morning: "06:00-09:00"           # „Das Wichtigste“ mit Video, false = aus
+    brief: sensor.news_100_sekunden  # Kurzvideo aus einem Podcast-Feed
     region:                          # 8 Meldungen, davon bis zu 3 „Für unterwegs“
       - entity: sensor.news_zeitung
         name: Tageblatt
@@ -20,9 +25,9 @@ cards:
       - name: WELT
         channel: UCZMsvbAhhRblVGXmEXW8TSA
     live_minutes: 120                # danach endet der Stream von selbst, 0 = nie
-    national:                        # eine Top-Meldung
+    national:                        # Top 5 im Wechsel, Quellen gemischt
       - entity: sensor.news_deutschland
         name: Tagesschau
-    world:                           # eine Top-Meldung
+    world:                           # Top 5 im Wechsel
       - entity: sensor.news_welt
         name: Tagesschau

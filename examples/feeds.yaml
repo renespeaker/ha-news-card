@@ -30,3 +30,14 @@ sensor:
     show_topn: 1
     scan_interval: { minutes: 15 }
     inclusions: [title, link, links, published]
+
+  # Eilmeldungen der Tagesschau fürs rote Band über allen Ansichten. Der Name muss so bleiben.
+  # Ohne laufende Eilmeldung steht der Sensor auf 0. Nur für den privaten Gebrauch.
+  - platform: rest
+    name: News Eilmeldung
+    unique_id: news_eilmeldung
+    resource: https://www.tagesschau.de/json/headerapp
+    scan_interval: 120
+    timeout: 20
+    value_template: "{{ value_json.breakingNews | default([]) | count }}"
+    json_attributes: [breakingNews]

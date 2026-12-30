@@ -2793,13 +2793,15 @@ function startAlert(win, qr) {
 }
 
 
-const VERSION = '0.5.0';
+const VERSION = '0.5.1';
 const DESIGN_W = 1280;
 const DESIGN_H = 1024;
 const CLOSE_AFTER = 90000; // Meldung schließt sich von selbst, das Panel hängt im Flur
 
 const STORE = 'ha-news-card';
 const YT = 'https://www.youtube.com';
+const HOLD_FOR = 60000; // nach dem Blättern von Hand bleibt die Kachel so lange stehen
+const SWIPE = 20; // so viele Pixel zur Seite gelten als Wischen, weniger als Tippen
 const NOTE_FOR = 8000; // so lange steht „Nichts Neues“ im Knopf
 let checked = 0; // letzter gelungener Abruf; gilt für alle Karten der Seite, auch nach dem Wechsel der Ansicht
 
@@ -2812,6 +2814,8 @@ const P = {
   loud: '<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/>',
   mute: '<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM16 9.5l5 5M21 9.5l-5 5"/>',
   play: '<path d="M8 5.5v13l10.5-6.5z"/>',
+  prev: '<path d="m14.5 6-6 6 6 6"/>',
+  next: '<path d="m9.5 6 6 6-6 6"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
 };
 const ic = (name) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${P[name]}</svg>`;
@@ -2911,7 +2915,8 @@ h3 i svg{width:17px;height:17px;stroke-width:2.2}
 .two .n{padding:8px 0}.two .n:nth-child(-n+2){border:0;padding-top:0}
 .two .n .h{font-size:17px;--n:2}.two .n .p{display:none}
 .am.noway .two .n .h{font-size:18px}.am.noway .two .n .p{display:-webkit-box;--n:1}
-h3 .dots{margin-left:auto;display:flex;gap:5px}
+h3 .pager{margin:-14px -14px -14px auto;display:flex;align-items:center}
+h3 .dots{display:flex;gap:5px;margin:0 -8px;padding:18px 0;cursor:pointer}
 .dots u{width:7px;height:7px;border-radius:50%;background:var(--border)}.dots u.on{background:var(--text)}
 .list{display:grid;grid-auto-rows:minmax(0,1fr);min-height:0}
 .n{display:flex;flex-direction:column;padding:10px 0;border-top:1px solid var(--line);width:100%}
@@ -2920,6 +2925,8 @@ h3 .dots{margin-left:auto;display:flex;gap:5px}
 .noway .n .p{--n:1}
 .side{grid-column:2;grid-row:2/-1;display:grid;grid-auto-rows:minmax(0,1fr);gap:12px;min-height:0}
 .side button{display:flex;flex-direction:column;flex:1}
+.side .go{flex:none;width:44px;height:44px;align-items:center;justify-content:center;color:var(--muted)}.go .i{width:20px;height:20px}
+.side .c{touch-action:pan-y}
 .side .ph{height:122px;margin-bottom:12px}
 .side .h{font-size:19px;line-height:1.25;--n:5}.side .p{margin-top:8px;font-size:14px;--n:3}
 .empty{flex:1;display:grid;place-items:center;text-align:center;color:var(--muted);padding:12px}
@@ -2943,6 +2950,7 @@ class HaNewsCard extends HTMLElement {
   setConfig(config) {
     const c = { theme: 'light', title: 'Nachrichten', region_title: 'Region', national_title: 'Deutschland', world_title: 'Welt', way_title: 'Für unterwegs', near: [], way_words: [], hide: [], quiet: true, refresh: 10, live_minutes: 120, sound: true, rotate: 25, way_hours: 24, far: [], morning: '06:00-09:00', morning_title: 'Das Wichtigste', brief_title: 'Tagesschau in 100 Sekunden', brief_button: '100 Sekunden', ...(config || {}) };
     this._alert = c.alert !== false;
+    this._pages = []; // je Kachel rechts: welche Meldung gerade dran ist
     this._region = readFeeds(c.region, 'region');
     this._side = [
       { title: c.national_title, feeds: readFeeds(c.national, 'national') },
@@ -3129,6 +3137,22 @@ class HaNewsCard extends HTMLElement {
     this._right = this._root.getElementById('side');
     this._over = this._root.getElementById('over');
     this._root.addEventListener('click', (ev) => this._onClick(ev));
+    // Wischen auf Deutschland und Welt blättert. Auf der Wurzel lauschen, denn die Kachel kann mittendrin neu gezeichnet werden.
+    this._root.addEventListener('pointerdown', (ev) => {
+      const tile = ev.composedPath().find((n) => n.dataset && n.dataset.side !== undefined);
+      this._from = tile && ev.isPrimary ? { k: Number(tile.dataset.side), x: ev.clientX, y: ev.clientY } : null;
+    });
+    this._root.addEventListener('pointerup', (ev) => {
+      const f = this._from;
+      this._from = null;
+      if (!f || !ev.isPrimary) return;
+      const x = ev.clientX - f.x;
+      if (Math.abs(x) < SWIPE || Math.abs(x) < 1.5 * Math.abs(ev.clientY - f.y)) return;
+      this._swiped = performance.now();
+      this._page(f.k, x < 0 ? 1 : -1);
+    });
+    this._root.addEventListener('pointercancel', () => { this._from = null; });
+    this._right.addEventListener('dragstart', (ev) => ev.preventDefault()); // sonst zieht die Maus das Bild statt zu wischen
     this._root.addEventListener('keydown', (ev) => ev.key === 'Escape' && this._show(null));
     // Fehler beim Bild steigen nicht auf, deshalb in der Fangphase lauschen.
     this._root.addEventListener('error', (ev) => {
@@ -3249,7 +3273,14 @@ class HaNewsCard extends HTMLElement {
   }
 
   _onClick(ev) {
+    if (performance.now() - (this._swiped || -1000) < 400) return; // der Klick am Ende eines Wischens öffnet nichts
     const path = ev.composedPath();
+    const go = path.find((n) => n.dataset && n.dataset.go);
+    if (go) {
+      const [k, step] = go.dataset.go.split(',').map(Number);
+      this._page(k, step);
+      return;
+    }
     if (path.some((n) => n.id === 'again')) {
       this._check(true);
       return;
@@ -3273,6 +3304,16 @@ class HaNewsCard extends HTMLElement {
     } else if (this._open && (path.some((n) => n.id === 'close') || !path.some((n) => n.id === 'sheet'))) {
       this._show(null);
     }
+  }
+
+  /** Kachel k (Deutschland, Welt) von Hand weiter- oder zurückblättern. */
+  _page(k, step) {
+    const p = this._pages[k];
+    if (!p || p.n < 2) return;
+    p.at += step;
+    p.hold = this._now().getTime() + HOLD_FOR;
+    this._flip = { k, step };
+    this._queue();
   }
 
   _show(item) {
@@ -3323,7 +3364,14 @@ class HaNewsCard extends HTMLElement {
       const left = s.best.filter((i) => !five.includes(i));
       s.show = left.length ? left : s.best;
       const n = s.show.length;
-      s.at = this._turn && n ? Math.floor(((this._turned || 0) + k) / 2) % n : 0;
+      // Weiter geht es im Takt von der Meldung, die gerade zu sehen ist, auch nach dem Blättern von Hand.
+      const p = this._pages[k] || (this._pages[k] = { at: 0 });
+      const beat = this._turn && this._turned !== undefined ? Math.floor((this._turned + k) / 2) : null;
+      if (p.beat !== undefined && p.beat !== null && beat !== p.beat && !(p.hold > now)) p.at += 1;
+      p.beat = beat;
+      p.n = n;
+      p.at = n ? ((p.at % n) + n) % n : 0;
+      s.at = p.at;
       s.item = s.show[s.at] || null;
     }
     this._remember([...reg.items, ...side.flatMap((s) => s.items)], now);
@@ -3358,7 +3406,8 @@ class HaNewsCard extends HTMLElement {
       const road = r.road.length ? `<section class="c"><h3><i>${ic('way')}</i>${esc(c.way_title)}</h3><div class="way">${r.road.map((i) => this._item(i, 'w', '', now)).join('')}</div></section>` : '';
       news = `${first}${road}<section class="c"><h3>${esc(c.region_title)}</h3>${others.length ? `<div class="two">${others.slice(0, r.road.length ? 4 : 6).map((i) => this._item(i, 'n', '', now)).join('')}</div>` : empty([])}</section>`;
     } else news = `${way}${news}`;
-    const right = side.map((s) => `<section class="c"><h3>${esc(s.title)}${s.show.length > 1 && this._turn ? `<span class="dots">${s.show.map((x, k) => `<u${k === s.at ? ' class="on"' : ''}></u>`).join('')}</span>` : ''}</h3>${s.item ? this._item(s.item, '', this._photo(s.item, false), now) : empty(s.down)}</section>`).join('');
+    const go = (s, k, step, text) => `<button class="go" data-go="${k},${step}" aria-label="${esc(s.title)}: ${text} Meldung">${ic(step < 0 ? 'prev' : 'next')}</button>`;
+    const right = side.map((s, k) => `<section class="c" data-side="${k}"><h3>${esc(s.title)}${s.show.length > 1 ? `<span class="pager">${go(s, k, -1, 'vorige')}<span class="dots" data-go="${k},1">${s.show.map((x, m) => `<u${m === s.at ? ' class="on"' : ''}></u>`).join('')}</span>${go(s, k, 1, 'nächste')}</span>` : ''}</h3>${s.item ? this._item(s.item, '', this._photo(s.item, false), now) : empty(s.down)}</section>`).join('');
     const o = this._open;
     const code = o && o.link ? qr(o.link) : '';
     const sheet = o ? `<div class="veil"><div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-label="${esc(o.title)}">${this._photo(o, false)}<h2>${esc(o.title)}</h2><div class="q">${o.text ? `<p>${esc(o.text)}</p>` : ''}${code ? `<div class="more">${code}Weiterlesen am Handy</div>` : ''}</div><div class="f">${this._src(o, now)}<button class="x" id="close">${ic('close')}Schließen</button></div></div></div>` : '';
@@ -3376,8 +3425,16 @@ ${news}`;
     }
     if (right !== this._rightHtml) {
       this._rightHtml = right;
+      const had = this._root.activeElement && this._root.activeElement.dataset.go;
       this._right.innerHTML = right;
+      if (had) (this._right.querySelector(`[data-go="${had}"]`) || this._stage).focus({ preventScroll: true });
+      const f = this._flip;
+      const page = f && this._right.querySelector(`[data-side="${f.k}"] > button`);
+      if (page && page.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        page.animate([{ transform: `translateX(${f.step * 60}px)`, opacity: 0.2 }, { transform: 'none', opacity: 1 }], { duration: 180, easing: 'ease-out' });
+      }
     }
+    this._flip = null;
     if (sheet !== this._sheet) {
       this._sheet = sheet;
       this._over.innerHTML = sheet;

@@ -14,7 +14,7 @@ Gleiches Aussehen wie die anderen Wall-Panel-Karten, siehe [docs/design-system.m
 
 - **Für unterwegs:** bis zu drei regionale Meldungen der letzten 24 Stunden über Brücken, Sperrungen, Baustellen, Bus und Bahn. Was aufhalten kann, steht links. Gibt es keine, verschwindet der Bereich.
 - **Region:** ein Aufmacher mit Bild und eine Liste, zusammen mit „Für unterwegs“ acht Meldungen. Neues und Orte aus `near` stehen vorn, eine einzelne Quelle füllt höchstens die halbe Liste, solange andere etwas haben. Doppelte Meldungen erscheinen einmal.
-- **Deutschland und Welt:** je die fünf obersten Meldungen, im Wechsel alle 25 Sekunden. Bei mehreren Feeds wechseln sich die Quellen ab.
+- **Deutschland und Welt:** je die fünf obersten Meldungen, im Wechsel alle 25 Sekunden. Wischen oder die Pfeile neben den Punkten blättern von Hand, danach bleibt die Kachel eine Minute stehen. Bei mehreren Feeds wechseln sich die Quellen ab.
 - **Morgens von 6 bis 9 Uhr** steht oben „Das Wichtigste“: fünf Schlagzeilen, drei aus der Region, eine aus Deutschland, eine aus der Welt. Daneben ein Kurzvideo aus einem Podcast-Feed oder der Livestream.
 - **Antippen** öffnet den Kurztext aus dem Feed groß, mit QR-Code zum Weiterlesen am Handy. Das Fenster schließt sich nach 90 Sekunden von selbst. Ganze Artikel lädt die Karte nicht.
 - **Aktuell bleiben:** Beim Öffnen und danach alle zehn Minuten, solange die Karte zu sehen ist, holt sie die Feeds von selbst. Der Knopf neben der Uhr zeigt den Stand; Antippen sucht sofort und meldet, ob etwas Neues dabei war. Neue Meldungen tragen eine Stunde lang die Marke „Neu“ (gemerkt je Gerät).
@@ -35,7 +35,7 @@ Gleiches Aussehen wie die anderen Wall-Panel-Karten, siehe [docs/design-system.m
 | `near` | Orte in der Nähe; Meldungen darüber rücken nach vorn |
 | `far` | Randorte; Meldungen mit diesen Wörtern im Titel rutschen nach hinten |
 | `way_hours` | So viele Stunden bleibt eine Meldung unter „Für unterwegs“: Standard `24` |
-| `rotate` | Sekunden, nach denen Deutschland und Welt weiterschalten: Standard `25`, mindestens 5, `0` = nur die oberste |
+| `rotate` | Sekunden, nach denen Deutschland und Welt weiterschalten: Standard `25`, mindestens 5, `0` = nur von Hand |
 | `morning` | Zeitraum des Morgenmodus: Standard `"06:00-09:00"`, `false` schaltet ihn ab |
 | `brief` | Sensor eines Podcast-Feeds mit Video oder Audio (`links` unter `inclusions`), gezeigt wird die neueste Folge. Dazu `brief_title` und `brief_button` für die Beschriftung |
 | `sound` | `false` blendet den Tonknopf aus und bittet YouTube um Untertitel, für Panels ohne Lautsprecher |

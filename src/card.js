@@ -16,7 +16,7 @@ import {
 } from './logic.js';
 import { ALERT_OFF, ALERT_PLACES, startAlert } from './alert.js';
 
-const VERSION = '0.6.0';
+const VERSION = '0.6.1';
 const DESIGN_W = 1280;
 const DESIGN_H = 1024;
 const CLOSE_AFTER = 90000; // Meldung schließt sich von selbst, das Panel hängt im Flur

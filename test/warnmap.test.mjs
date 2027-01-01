@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { answer, far, fit, locate, paragraphs, readArea, readPlaces, readSteps, warnWindow } from '../src/warnmap.js';
+import { answer, far, fit, locate, paragraphs, readArea, readPlaces, readSteps, smooth, warnWindow } from '../src/warnmap.js';
 import { readWarning } from '../src/alert.js';
 
 const box = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]];
@@ -31,6 +31,14 @@ test('Liegt ein Ort im Gebiet? Loch und Entfernung', () => {
 test('Ausschnitt: zu großes Gebiet gibt null', () => {
   assert.equal(fit([[5, 47], [15, 55]], 860, 712, 10), null);
   assert.ok(fit([[10, 51], [10.02, 51.02]], 860, 712, 10).zoom > 10);
+});
+
+test('Umrandung: runde Ecken, neben einem Ort fast spitz, doppelte Punkte stören nicht', () => {
+  const sq = [[0, 0], [200, 0], [200, 200], [0, 200], [0, 0]];
+  assert.match(smooth(sq), /^M0\.0 34\.0Q0\.0 0\.0 34\.0 0\.0L/);
+  assert.equal(smooth(sq).match(/Q/g).length, 4);
+  assert.match(smooth(sq, [[10, 10]]), /^M0\.0 6\.0Q/);
+  assert.ok(!/NaN|Infinity/.test(smooth([[1, 1], [1, 1], [1, 1]]) + smooth([[0, 0], [0, 0], [5, 0], [5, 5]])));
 });
 
 test('Verhaltenshinweise: Umbrüche im Satz, Aufzählung, Wetterdienst mit Semikolon', () => {

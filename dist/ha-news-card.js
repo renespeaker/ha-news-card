@@ -2606,6 +2606,21 @@ function fit(points, w, h, min) {
   return { zoom, x: ((x0 + x1) / 2) * k - w / 2, y: ((y0 + y1) / 2) * k - h / 2 };
 }
 
+/**
+ * Ring in Pixeln als SVG-Pfad mit runden Ecken. Nur fürs Auge: gerechnet wird immer mit der amtlichen Fläche.
+ * Dicht neben einem Ort (keep) bleibt die Ecke fast spitz, damit er nicht auf der falschen Seite zu liegen scheint.
+ */
+function smooth(ring, keep = [], radius = 34) {
+  const p = ring.filter((q, i) => { const o = ring[(i + 1) % ring.length]; return Math.hypot(q[0] - o[0], q[1] - o[1]) > 0.5; });
+  const f = (q) => `${q[0].toFixed(1)} ${q[1].toFixed(1)}`;
+  if (p.length < 3) return `M${ring.map(f).join('L')}Z`;
+  return `${p.map((c, i) => {
+    const r = keep.some((k) => Math.hypot(k[0] - c[0], k[1] - c[1]) < 2 * radius) ? 6 : radius;
+    const to = (o) => { const d = Math.hypot(o[0] - c[0], o[1] - c[1]); const t = Math.min(r, d / 2) / d; return [c[0] + (o[0] - c[0]) * t, c[1] + (o[1] - c[1]) * t]; };
+    return `${i ? 'L' : 'M'}${f(to(p[(i || p.length) - 1]))}Q${f(c)} ${f(to(p[(i + 1) % p.length]))}`;
+  }).join('')}Z`;
+}
+
 // ---------- Texte ----------
 
 /** HTML zu Text mit Absätzen: harte Umbrüche mitten im Satz verschwinden, Aufzählungen bleiben. */
@@ -2767,7 +2782,7 @@ function warnWindow(a, area, places, { e, meta, code = '', dark = false, note = 
     const pins = pl.map((p) => ({ p, xy: px([p.lon, p.lat]) }));
     if (area) {
       const shapes = area.map((p) => p.map((r) => r.map(px)));
-      map += `<svg viewBox="0 0 ${MAP_W} ${h}">${shapes.map((p) => `<path fill-rule="evenodd" fill="var(--a)" fill-opacity=".24" stroke="var(--a)" stroke-width="4" stroke-linejoin="round" d="${p.map((r) => `M${r.map((q) => q.map((v) => v.toFixed(1)).join(' ')).join('L')}Z`).join('')}"/>`).join('')}</svg>`;
+      map += `<svg viewBox="0 0 ${MAP_W} ${h}">${shapes.map((p) => `<path fill-rule="evenodd" fill="var(--a)" fill-opacity=".24" stroke="var(--a)" stroke-width="4" stroke-linejoin="round" d="${p.map((r) => smooth(r, pins.map((q) => q.xy))).join('')}"/>`).join('')}</svg>`;
       // Beschriftung: Stelle in der Fläche, die keinen Ort verdeckt und möglichst mittig liegt.
       const free = [];
       shapes.forEach((p) => {
@@ -3140,7 +3155,7 @@ function startAlert(win, qr) {
 }
 
 
-const VERSION = '0.6.0';
+const VERSION = '0.6.1';
 const DESIGN_W = 1280;
 const DESIGN_H = 1024;
 const CLOSE_AFTER = 90000; // Meldung schließt sich von selbst, das Panel hängt im Flur

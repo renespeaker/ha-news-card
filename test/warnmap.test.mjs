@@ -87,6 +87,13 @@ test('Fenster: ohne Gebiet keine Entwarnung behaupten, fremder Text bleibt Text'
   }
 });
 
+test('Kartenkacheln: jede schickt den Referer, sonst sperrt OpenStreetMap', () => {
+  const a = readWarning({ id: 'mow.1', headline: 'A', severity: 'Minor', description: '', recommended_actions: '' }, 0, true);
+  const html = warnWindow(a, readArea(coll(feat({ type: 'Polygon', coordinates: [box(9.9, 50.9, 10.1, 51.1)] }))), readPlaces(hass, []), { e: String, meta: 'x' });
+  const tiles = html.match(/<img[^>]*tile\.openstreetmap[^>]*>/g);
+  assert.ok(tiles.length > 3 && tiles.every((t) => t.includes('referrerpolicy="strict-origin-when-cross-origin"')));
+});
+
 test('Leichte Warnung und Entwarnung nur auf Wunsch', () => {
   assert.equal(readWarning({ id: '1', headline: 'Trinkwasser', severity: 'Minor' }, 0), null);
   assert.equal(readWarning({ id: '1', headline: 'Trinkwasser', severity: 'Minor' }, 0, true).band, false);

@@ -18,9 +18,20 @@ const shots = [
   [`${dir}/vorschau-meldung.png`, false, '.lead', DAY],
   [`${dir}/vorschau-live.png`, false, '[data-tv="0"]', DAY],
 ];
+// Probe mit langen Texten wie an echten Tagen: nichts darf ineinanderlaufen. Bilder nur mit LANG_OUT=ordner.
+const long = JSON.parse(JSON.stringify(data.states));
+for (const x of Object.values(long)) x.attributes.entries.forEach((m, n) => {
+  if (n % 4 !== 3) m.title = `${m.title}: Stadtrat stellt die Pläne für das Frühjahr vor`;
+  m.summary = `${m.summary} Die Verwaltung rechnet mit einem Beginn im Mai, Anwohnerinnen und Anwohner können ihre Hinweise bis Ende April einreichen. Danach entscheidet der Ausschuss.`;
+});
+if (!own) for (const [name, click, later, drop] of [['tag', null, DAY], ['live', '[data-tv="0"]', DAY], ['morgen', null, 0], ['morgen-live', '[data-tv="0"]', 0], ['tag-ohne-strecke', null, DAY, true], ['morgen-ohne-strecke', null, 0, true]]) {
+  const states = JSON.parse(JSON.stringify(long));
+  if (drop) for (const x of Object.values(states)) x.attributes.entries = x.attributes.entries.filter((m) => !/gesperrt|Linie|Baustelle/.test(m.title));
+  shots.push([`lang-${name}`, false, click, later, states]);
+}
 const art = (a, b) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 430 262" preserveAspectRatio="xMidYMid slice"><rect width="430" height="262" fill="#${b}"/><circle cx="330" cy="70" r="30" fill="#fff" opacity=".7"/><path d="M0 190 110 110l80 60 90-80 150 110v62H0z" fill="#${a}" opacity=".55"/><path d="M0 225q110-50 215-15t215-10v62H0z" fill="#${a}"/></svg>`;
 const browser = await chromium.launch();
-for (const [file, dark, click, later] of shots) {
+for (const [file, dark, click, later, probe] of shots) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 1024 }, deviceScaleFactor: Number(process.env.DSF || 1), timezoneId: 'Europe/Berlin', locale: 'de-DE' });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => console.log('Fehler:', e.message));
@@ -45,7 +56,7 @@ for (const [file, dark, click, later] of shots) {
     if (s) s.attributes.entries.shift();
     const hass = (st) => ({ states: st, themes: { darkMode: dark }, callService: async (...a) => { (window.calls ||= []).push(a); await new Promise((r) => setTimeout(r, 200)); if (window.fail) throw new Error('aus'); el.hass = hass(states); } });
     el.hass = hass(before);
-  }, { ...data, now: data.now + later, dark });
+  }, { ...data, states: probe || data.states, now: data.now + later, dark });
   await page.waitForTimeout(1500);
   if (click) {
     await page.locator(click).first().click();
@@ -67,7 +78,8 @@ for (const [file, dark, click, later] of shots) {
     console.log(log, JSON.stringify(await page.evaluate(() => window.calls)));
     break;
   }
-  await page.screenshot({ path: file });
+  if (!probe) await page.screenshot({ path: file });
+  else if (process.env.LANG_OUT) await page.screenshot({ path: `${process.env.LANG_OUT}/${file}.png` });
   await ctx.close();
   console.log(file);
 }

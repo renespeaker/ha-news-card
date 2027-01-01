@@ -25,12 +25,13 @@ for (const c of cases) {
   await page.clock.install({ time: new Date(c.now || '2026-12-18T14:32:00+01:00') });
   page.on('pageerror', (e) => console.log('Fehler:', e.message));
   await page.route('https://tile.openstreetmap.org/**', async (route) => {
+    if (!(await route.request().allHeaders()).referer) { console.log('Fehler: Kachel ohne Referer, OpenStreetMap sperrt das'); process.exitCode = 1; }
     const [z, x, y] = new URL(route.request().url()).pathname.replace('.png', '').split('/').filter(Boolean);
     const f = `${CACHE}/osm-${z}-${x}-${y}.png`;
     if (!existsSync(f)) execFileSync('curl', ['-s', '-f', '-m', '20', '-A', 'ha-news-card-preview/0.1', '-o', f, route.request().url()]);
     await route.fulfill({ path: f, contentType: 'image/png' });
   });
-  await page.route('https://karte.test/**', (r) => r.fulfill({ contentType: 'text/html', body: '<!doctype html><body style="margin:0;background:#F2F4F6"><home-assistant></home-assistant>' }));
+  await page.route('https://karte.test/**', (r) => r.fulfill({ contentType: 'text/html', headers: { 'Referrer-Policy': 'no-referrer' }, /* wie Home Assistant */ body: '<!doctype html><body style="margin:0;background:#F2F4F6"><home-assistant></home-assistant>' }));
   await page.goto(`https://karte.test/${c.query || ''}`);
   await page.evaluate((c) => {
     localStorage.setItem('ha-news-card-orte', JSON.stringify({ places: Object.keys(c.zones), persons: null }));

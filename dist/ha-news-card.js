@@ -2521,6 +2521,7 @@ function liveUrl(s, origin, captions = false) {
 // Warnfenster: zeigt eine NINA-Warnung mit ihrem Gebiet auf der Landkarte. Die Fläche holt Home Assistant
 // über rest_command.nina_gebiet (examples/nina-gebiet.yaml), weil der Browser sie nicht direkt laden darf.
 
+// OpenStreetMap verlangt den Referer (Nutzungsregeln), Home Assistant verbietet ihn: deshalb referrerpolicy am Bild.
 const OSM = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 const MAP_W = 860;
 const GONE = '#C4C4C4'; // so färbt NINA aufgehobene Gebiete
@@ -2776,7 +2777,7 @@ function warnWindow(a, area, places, { e, meta, code = '', dark = false, note = 
     for (let x = Math.floor(view.x / s); x * s < view.x + MAP_W; x++) {
       for (let y = Math.floor(view.y / s); y * s < view.y + h; y++) {
         if (y < 0 || y >= 2 ** z) continue;
-        map += `<img alt="" draggable="false" src="${OSM.replace('{z}', z).replace('{x}', ((x % 2 ** z) + 2 ** z) % 2 ** z).replace('{y}', y)}" style="left:${(x * s - view.x).toFixed(1)}px;top:${(y * s - view.y).toFixed(1)}px;width:${(s + 0.5).toFixed(1)}px;height:${(s + 0.5).toFixed(1)}px">`;
+        map += `<img alt="" referrerpolicy="strict-origin-when-cross-origin" draggable="false" src="${OSM.replace('{z}', z).replace('{x}', ((x % 2 ** z) + 2 ** z) % 2 ** z).replace('{y}', y)}" style="left:${(x * s - view.x).toFixed(1)}px;top:${(y * s - view.y).toFixed(1)}px;width:${(s + 0.5).toFixed(1)}px;height:${(s + 0.5).toFixed(1)}px">`;
       }
     }
     const pins = pl.map((p) => ({ p, xy: px([p.lon, p.lat]) }));
@@ -3155,7 +3156,7 @@ function startAlert(win, qr) {
 }
 
 
-const VERSION = '0.6.1';
+const VERSION = '0.6.2';
 const DESIGN_W = 1280;
 const DESIGN_H = 1024;
 const CLOSE_AFTER = 90000; // Meldung schließt sich von selbst, das Panel hängt im Flur

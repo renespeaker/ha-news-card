@@ -2,8 +2,12 @@
 // Karte, sobald Home Assistant diese Datei geladen hat. Quellen: NINA-Integration und der Sensor
 // für Tagesschau-Eilmeldungen (examples/feeds.yaml) oder die Integration Eilwacht.
 import { HOUR, plain, two } from './logic.js';
+import { WARN_STYLE, readArea, readPlaces, warnWindow } from './warnmap.js';
 
 export const ALERT_OFF = 'ha-news-card-eilband-aus'; // gesetzt durch „alert: false“ in der Karte
+export const ALERT_PLACES = 'ha-news-card-orte'; // Orte und Personen fürs Warnfenster, aus der Karte gemerkt
+const OPEN_EVENT = 'ha-nina-warnung'; // andere Karten öffnen damit das Warnfenster: detail { entity_id }
+const AREA_ACTION = 'nina_gebiet'; // rest_command aus examples/nina-gebiet.yaml
 const ALERT_READ = 'ha-news-card-gelesen';
 const ALERT_TEST = 'eilband-test'; // ?eilband-test an der Adresse zeigt ein Beispiel
 const NEWS_SENSOR = 'sensor.news_eilmeldung';
@@ -12,6 +16,7 @@ const READ_FOR = 12 * HOUR; // so lange bleibt Weggetipptes weg, auch wenn die W
 const MIN_WIDTH = 1000; // Handys bleiben ohne Band
 const TURN = 8000;
 const SHEET_FOR = 90000;
+const WINDOW_FOR = 5 * 60000; // das Warnfenster braucht mehr Lesezeit, jede Berührung verlängert
 const NO_STATE = ['unavailable', 'unknown', '', undefined, null];
 const RANK = { extreme: 4, severe: 3, moderate: 1, minor: 0 };
 
@@ -31,13 +36,16 @@ export function ninaSensors(hass) {
  * Eine NINA-Warnung als Meldung oder null, wenn sie kein Band wert ist.
  * d kommt aus der Aktion nina.get_details oder, bei älterem Home Assistant, aus den Attributen.
  * Fehlt die Schwere, wird gezeigt: lieber einmal zu viel als eine Warnung verschluckt.
+ * any: auch leichte Warnungen und Entwarnungen, wenn jemand sie gezielt antippt.
  */
-export function readWarning(d, now) {
+export function readWarning(d, now, any = false) {
   const title = plain(d && d.headline) || 'Amtliche Warnung';
   const level = String((d && d.severity) || '').toLowerCase();
   const rank = level in RANK ? RANK[level] : 2;
   const end = time(d && d.expires);
-  if (rank < 2 || /entwarnung/i.test(title) || (end && end <= now)) return null;
+  const clear = /entwarnung|aufhebung/i.test(title);
+  const band = rank >= 2 && !clear && !(end && end <= now);
+  if (!band && !any) return null;
   return {
     id: `nina|${level}|${d && d.headline ? title : (d && d.id) || title}`,
     label: 'Amtliche Warnung',
@@ -49,6 +57,10 @@ export function readWarning(d, now) {
     end,
     link: safeLink(d && d.web),
     rank,
+    clear,
+    band,
+    nina: (d && d.id) || null,
+    raw: { text: (d && d.description) || '', todo: (d && d.recommended_actions) || '' },
   };
 }
 
@@ -110,8 +122,11 @@ export function alertMeta(a, now) {
   return t.join(' · ');
 }
 
+/** Ausgedachtes Gebiet um das eigene Haus, damit sich das Warnfenster ohne echte Warnung ansehen lässt. */
+const exampleArea = ({ lat, lon }) => [[[-0.016, 0.006], [-0.007, 0.011], [0.006, 0.009], [0.014, 0.002], [0.019, -0.009], [0.018, -0.018], [0.012, -0.02], [0.002, -0.017], [-0.011, -0.01], [-0.017, -0.001]].map(([x, y]) => [lon + x, lat + y])];
+
 const EXAMPLE = [
-  { id: 'test|1', label: 'Amtliche Warnung', title: 'Beispiel: Unwetterwarnung vor schweren Sturmböen', text: 'So sieht eine amtliche Warnung aus. Dieses Beispiel erscheint nur mit „eilband-test“ in der Adresse.', todo: 'Fenster und Türen schließen, lose Gegenstände im Garten sichern.', source: 'Deutscher Wetterdienst', from: null, end: null, link: null, rank: 4 },
+  { id: 'test|1', label: 'Amtliche Warnung', title: 'Beispiel: Unwetterwarnung vor schweren Sturmböen', text: 'So sieht eine amtliche Warnung aus. Dieses Beispiel erscheint nur mit „eilband-test“ in der Adresse.', todo: 'Fenster und Türen schließen, lose Gegenstände im Garten sichern.', source: 'Deutscher Wetterdienst', from: null, end: null, link: null, rank: 4, clear: false, band: true, nina: 'test', raw: { text: 'So sieht eine amtliche Warnung aus. Dieses Beispiel erscheint nur mit „eilband-test“ in der Adresse.', todo: 'Fenster und Türen schließen.<br/>Lose Gegenstände im Garten sichern.<br/>Informieren Sie sich im Radio.<br/>Notruf 110 und 112 nur im Notfall wählen.' } },
   { id: 'test|2', label: 'Eilmeldung', title: 'Beispiel: So sieht eine Eilmeldung der Tagesschau aus', text: 'Der Kurztext steht hier, der QR-Code führt zum Artikel.', todo: '', source: 'Tagesschau', from: null, end: null, link: 'https://www.tagesschau.de/', rank: 3 },
 ];
 
@@ -142,7 +157,7 @@ p{margin:12px 0;white-space:pre-line}
 .foot{display:flex;gap:12px;justify-content:flex-end;padding:16px 30px 24px}
 .foot button{min-height:52px;padding:0 24px;font-size:18px;font-weight:600;border-radius:12px;border:2px solid currentColor}
 .foot .read{background:#B3261E;border-color:#B3261E;color:#fff}
-`;
+${WARN_STYLE}`;
 
 export function startAlert(win, qr) {
   if (win.__haNewsAlert) return;
@@ -155,6 +170,8 @@ export function startAlert(win, qr) {
   let at = 0;
   let turned = 0;
   let open = null;
+  let wanted = null; // Warnsensor, den eine andere Karte zeigen möchte
+  const areas = {}; // je Warnung { area, again }; area undefined = unterwegs, null = nicht abrufbar
   let shut = 0;
   let html = '';
 
@@ -180,6 +197,26 @@ export function startAlert(win, qr) {
     return d && d.key === key ? d.last : undefined;
   };
 
+  /** Gebiet einer Warnung über Home Assistant; undefined, solange es noch unterwegs ist. */
+  const areaOf = (hass, id) => {
+    const had = areas[id];
+    if (had && (had.area || Date.now() < had.again)) return had.area;
+    const next = { area: had ? null : undefined, again: Date.now() + 60000 };
+    areas[id] = next;
+    hass.callService('rest_command', AREA_ACTION, { id }, undefined, false, true)
+      .then((r) => { next.area = readArea(r && r.response && r.response.content); })
+      .catch(() => { next.area = null; })
+      .then(() => tick());
+    return next.area;
+  };
+  /** Das Fenster mit Karte gibt es nur mit eingerichtetem rest_command und genug Platz, sonst bleibt das einfache Blatt. */
+  const hasMap = (hass, a) => !!(a && a.nina && win.innerWidth >= MIN_WIDTH && (a.nina === 'test' || (hass.services && hass.services.rest_command && hass.services.rest_command[AREA_ACTION])));
+
+  const show = (hass, a) => {
+    open = a;
+    shut = Date.now() + (hasMap(hass, a) ? WINDOW_FOR : SHEET_FOR);
+  };
+
   const done = (a) => {
     const now = Date.now();
     read = Object.fromEntries(Object.entries({ ...read, [a.id]: now }).filter(([, t]) => now - t < READ_FOR));
@@ -195,6 +232,15 @@ export function startAlert(win, qr) {
     const panel = main && main.shadowRoot && main.shadowRoot.querySelector('partial-panel-resolver');
     const x = panel ? panel.getBoundingClientRect().left : 0;
     return x > 0 && x < win.innerWidth / 2 ? Math.round(x) : 0;
+  };
+
+  /** Uhr im Warnfenster, getrennt vom Rest: sonst spränge beim Lesen jede Minute der Text zurück. */
+  const setClock = (now) => {
+    const box = root.querySelector('.clk');
+    if (!box) return;
+    const d = new Date(now);
+    const t = [`${two(d.getHours())}:${two(d.getMinutes())}`, d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })];
+    [...box.children].forEach((x, i) => { if (x.textContent !== t[i]) x.textContent = t[i]; });
   };
 
   const paint = (hass) => {
@@ -214,11 +260,12 @@ export function startAlert(win, qr) {
         const el = ev.target;
         const act = el.closest && el.closest('[data-do]');
         if (act) {
-          if (act.dataset.do === 'open') { open = list[at]; shut = Date.now() + SHEET_FOR; tick(); }
+          if (act.dataset.do === 'open') { const ha = doc.querySelector('home-assistant'); show(ha.hass, list[at]); tick(); }
           else if (act.dataset.do === 'read') { const x = open || list[at]; if (x) done(x); }
           else { open = null; tick(); }
         } else if (el.classList && el.classList.contains('shade')) { open = null; tick(); }
       });
+      root.addEventListener('pointerdown', () => { if (open) shut = Math.max(shut, Date.now() + SHEET_FOR); });
       root.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && open) { open = null; tick(); } });
       doc.body.appendChild(host);
     }
@@ -227,18 +274,27 @@ export function startAlert(win, qr) {
     if (a) {
       next += `<div class="band" role="alert" style="left:${left()}px"><button class="open" data-do="open"><span class="label">${e(a.label)}</span><span class="t">${e(a.title)}</span><span class="m">${e(alertMeta(a, now))}${list.length > 1 ? `<br>${at + 1} von ${list.length}` : ''}</span></button><button class="read" data-do="read">Gelesen</button></div>`;
     }
-    if (open) {
+    if (hasMap(hass, open)) {
+      const memo = load(ALERT_PLACES) || {};
+      const places = readPlaces(hass, memo.places, memo.persons);
+      const test = open.nina === 'test';
+      const area = test ? (places[0] ? [exampleArea(places[0])] : null) : areaOf(hass, open.nina);
+      next += warnWindow(open, area, places, {
+        e, meta: alertMeta(open, now), code: open.link ? qr(open.link) : '', dark: !!(hass.themes && hass.themes.darkMode), note: test ? 'Beispiel, keine echte Warnung' : '', scale: Math.min(win.innerWidth / 1280, win.innerHeight / 1024),
+      });
+    } else if (open) {
       const code = open.link ? qr(open.link) : '';
       const dark = hass && hass.themes && hass.themes.darkMode;
       next += `<div class="shade"><div class="sheet" role="dialog" aria-modal="true" aria-label="${e(open.title)}"${dark ? ' data-dark' : ''}><div class="body"><div class="txt"><span class="label">${e(open.label)}</span><h2>${e(open.title)}</h2><div class="src">${e(alertMeta(open, now))}</div>${open.text ? `<p>${e(open.text)}</p>` : ''}${open.todo ? `<p><b>Was tun:</b> ${e(open.todo)}</p>` : ''}</div>${code ? `<div class="side">${code}Mehr am Handy lesen</div>` : ''}</div><div class="foot"><button data-do="close">Schließen</button><button class="read" data-do="read">Gelesen</button></div></div></div>`;
     }
-    if (next === html) return;
+    if (next === html) { setClock(now); return; }
     const was = root.querySelector('.shade');
     const slide = !root.querySelector('.band');
     html = next;
     root.innerHTML = next;
     const band = root.querySelector('.band');
     if (band && !slide) band.style.animation = 'none'; // nur beim ersten Erscheinen hereinfahren
+    setClock(now);
     if (open && !was) root.querySelector('[data-do="close"]').focus({ preventScroll: true });
   };
 
@@ -265,10 +321,16 @@ export function startAlert(win, qr) {
     if (same < 0) { at = 0; turned = now; }
     else if (now - turned >= TURN && !open) { at = (same + 1) % list.length; turned = now; }
     else at = same;
+    if (wanted) {
+      const s = hass.states[wanted];
+      const d = s && s.state === 'on' ? detail(hass, wanted) : null;
+      if (d !== undefined) { if (d) show(hass, readWarning(d, now, true)); wanted = null; }
+    }
     if (open && now > shut) open = null;
     paint(hass);
   }
 
+  win.addEventListener(OPEN_EVENT, (ev) => { wanted = (ev.detail && ev.detail.entity_id) || null; tick(); });
   win.setInterval(tick, 1000);
   tick();
 }

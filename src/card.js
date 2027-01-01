@@ -14,9 +14,9 @@ import {
   remember,
   isNew,
 } from './logic.js';
-import { ALERT_OFF, startAlert } from './alert.js';
+import { ALERT_OFF, ALERT_PLACES, startAlert } from './alert.js';
 
-const VERSION = '0.5.2';
+const VERSION = '0.6.0';
 const DESIGN_W = 1280;
 const DESIGN_H = 1024;
 const CLOSE_AFTER = 90000; // Meldung schließt sich von selbst, das Panel hängt im Flur
@@ -174,6 +174,7 @@ class HaNewsCard extends HTMLElement {
   setConfig(config) {
     const c = { theme: 'light', title: 'Nachrichten', region_title: 'Region', national_title: 'Deutschland', world_title: 'Welt', way_title: 'Für unterwegs', near: [], way_words: [], hide: [], quiet: true, refresh: 10, live_minutes: 120, sound: true, rotate: 25, way_hours: 24, far: [], morning: '06:00-09:00', morning_title: 'Das Wichtigste', brief_title: 'Tagesschau in 100 Sekunden', brief_button: '100 Sekunden', ...(config || {}) };
     this._alert = c.alert !== false;
+    this._warnFor = JSON.stringify({ places: [].concat(c.alert_places || []), persons: Array.isArray(c.alert_persons) ? c.alert_persons : null });
     this._pages = []; // je Kachel rechts: welche Meldung gerade dran ist
     this._region = readFeeds(c.region, 'region');
     this._side = [
@@ -240,6 +241,7 @@ class HaNewsCard extends HTMLElement {
     try {
       if (this._alert) localStorage.removeItem(ALERT_OFF);
       else localStorage.setItem(ALERT_OFF, '1');
+      localStorage.setItem(ALERT_PLACES, this._warnFor);
     } catch (e) { /* kein Speicher: dann bleibt das Band an */ }
     this._heard = this._heard || ((ev) => this._hear(ev));
     window.addEventListener('message', this._heard);

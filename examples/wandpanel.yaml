@@ -25,6 +25,8 @@ cards:
       - name: WELT
         channel: UCZMsvbAhhRblVGXmEXW8TSA
     live_minutes: 120                # danach endet der Stream von selbst, 0 = nie
+    alert_places: [zone.schule, zone.kita, zone.buero]   # Orte im Warnfenster, Zuhause ist immer dabei
+    # alert_persons: [person.anna, person.tom]           # nur diese Personen nennen
     national:                        # Top 5 im Wechsel, Quellen gemischt
       - entity: sensor.news_deutschland
         name: Tagesschau

@@ -1,0 +1,6 @@
+# Holt das Gebiet einer NINA-Warnung als Fläche, damit das Warnfenster es auf der Landkarte zeigen kann.
+# Gehört in configuration.yaml, danach Home Assistant neu starten. Der Name nina_gebiet muss so bleiben.
+rest_command:
+  nina_gebiet:
+    url: "https://warnung.bund.de/api31/warnings/{{ id }}.geojson"
+    timeout: 20

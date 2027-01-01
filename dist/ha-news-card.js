@@ -2793,7 +2793,7 @@ function startAlert(win, qr) {
 }
 
 
-const VERSION = '0.5.1';
+const VERSION = '0.5.2';
 const DESIGN_W = 1280;
 const DESIGN_H = 1024;
 const CLOSE_AFTER = 90000; // Meldung schließt sich von selbst, das Panel hängt im Flur
@@ -2882,6 +2882,7 @@ h3 i svg{width:17px;height:17px;stroke-width:2.2}
 .way{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:12px;flex:1;min-height:0}
 .w{background:var(--inner);border-radius:10px;padding:14px 16px;display:flex;flex-direction:column}
 .w .h{font-size:19px;line-height:1.25;--n:3}.w .p{margin-top:6px;--n:3}
+.reg,.day{grid-template-rows:minmax(0,1fr)}
 .reg{display:grid;grid-template-columns:430px minmax(0,1fr);gap:26px;flex:1;min-height:0}
 .lead{display:flex;flex-direction:column}
 .ph{border-radius:10px;background:var(--inner);display:grid;place-items:center;color:var(--muted);overflow:hidden;flex:none;width:100%}
@@ -2900,7 +2901,7 @@ h3 i svg{width:17px;height:17px;stroke-width:2.2}
 .live .n .h{font-size:17px;--n:3}.live .n .p{display:none}
 .player{position:absolute;border:0;border-radius:10px;background:#000}
 .day{display:grid;grid-template-columns:minmax(0,1fr) 560px;gap:24px;flex:1;min-height:0}
-.day .n{flex-direction:row;gap:12px;align-items:flex-start;padding:9px 0}
+.day .n{flex-direction:row;gap:12px;align-items:flex-start;padding:5px 0}
 .day .n:first-child{padding-top:0}
 .day .n>b{font-size:22px;line-height:1.1;width:18px;flex:none;color:var(--muted)}
 .day .n>span{min-width:0;display:flex;flex-direction:column}
@@ -2911,17 +2912,17 @@ h3 i svg{width:17px;height:17px;stroke-width:2.2}
 .day .ph{flex:1}
 .day .bar{margin-bottom:0}
 .am .w{padding:12px 14px}.am .w .h{font-size:17px;--n:2}.am .w .p{--n:1;font-size:14px;margin-top:4px}
-.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:minmax(0,1fr);gap:0 26px;flex:1;min-height:0}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:minmax(max-content,1fr);gap:0 26px;flex:1;min-height:0}
 .two .n{padding:8px 0}.two .n:nth-child(-n+2){border:0;padding-top:0}
 .two .n .h{font-size:17px;--n:2}.two .n .p{display:none}
 .am.noway .two .n .h{font-size:18px}.am.noway .two .n .p{display:-webkit-box;--n:1}
 h3 .pager{margin:-14px -14px -14px auto;display:flex;align-items:center}
 h3 .dots{display:flex;gap:5px;margin:0 -8px;padding:18px 0;cursor:pointer}
 .dots u{width:7px;height:7px;border-radius:50%;background:var(--border)}.dots u.on{background:var(--text)}
-.list{display:grid;grid-auto-rows:minmax(0,1fr);min-height:0}
-.n{display:flex;flex-direction:column;padding:10px 0;border-top:1px solid var(--line);width:100%}
+.list{display:grid;grid-auto-rows:minmax(max-content,1fr);min-height:0}
+.n{display:flex;flex-direction:column;padding:7px 0;border-top:1px solid var(--line);width:100%}
 .n:first-child{border:0;padding-top:0}
-.n .h{font-size:18px;line-height:1.28}.n .p{margin-top:4px;font-size:14.5px;--n:2}
+.n .h{font-size:18px;line-height:1.28}.n .p{margin-top:4px;font-size:14.5px;--n:2}.n .src{padding-top:5px}
 .noway .n .p{--n:1}
 .side{grid-column:2;grid-row:2/-1;display:grid;grid-auto-rows:minmax(0,1fr);gap:12px;min-height:0}
 .side button{display:flex;flex-direction:column;flex:1}
@@ -3338,6 +3339,24 @@ class HaNewsCard extends HTMLElement {
     return `<button class="${cls}" data-i="${n}">${photo}<span class="h">${esc(i.title)}</span>${i.text ? `<span class="p">${esc(i.text)}</span>` : ''}${this._src(i, now)}</button>`;
   }
 
+  /** Lange Texte kürzen, bis alles Platz hat: zuerst beim höchsten Eintrag den Anreißer, dann die Überschrift. Die Quelle bleibt immer stehen. */
+  _trim() {
+    const lines = (e) => Math.round(e.offsetHeight / parseFloat(getComputedStyle(e).lineHeight));
+    for (const box of this._stage.querySelectorAll('.list,.two,.w,.lead,.side button[data-i]')) {
+      const items = box.matches('button') ? [box] : [...box.children];
+      for (let guard = 60; guard && box.scrollHeight > box.clientHeight + 1; guard--) {
+        const texts = (sel, min) => items.map((e) => e.querySelector(sel)).filter((e) => e && lines(e) > min);
+        const size = (e) => [...e.closest('button').querySelectorAll('.h,.p')].reduce((sum, x) => sum + x.offsetHeight, 0);
+        const from = texts('.p', 0).length ? texts('.p', 0) : texts('.h', 1);
+        if (!from.length) break;
+        const e = from.reduce((a, b) => (size(b) >= size(a) ? b : a));
+        const n = lines(e) - 1;
+        if (n) e.style.setProperty('--n', n);
+        else e.style.display = 'none';
+      }
+    }
+  }
+
   _render() {
     const c = this._config;
     const d = this._now();
@@ -3439,6 +3458,7 @@ ${news}`;
       this._sheet = sheet;
       this._over.innerHTML = sheet;
     }
+    this._trim();
     this._place();
     this._status();
     this._fit();
